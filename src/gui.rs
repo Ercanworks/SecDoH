@@ -50,7 +50,11 @@ struct App {
     doh_choice: usize,
     custom_doh: String,
     plain_text: String,
-    sites_text: String,
+    /// Discord dışındaki siteler; her değişiklik hemen ayar dosyasına yazılır.
+    sites: Vec<String>,
+    new_site: String,
+    /// Siteler değişti ama kurulu servise henüz uygulanmadı
+    sites_dirty: bool,
     watch_text: String,
     busy: Arc<AtomicBool>,
     log: Arc<Mutex<Vec<String>>>,
@@ -74,7 +78,9 @@ impl App {
             doh_choice,
             custom_doh: if doh_choice == DOH_PRESETS.len() { cfg.doh_url.clone() } else { String::new() },
             plain_text: cfg.plain_dns.join(", "),
-            sites_text: cfg.domains.iter().filter(|d| !DISCORD_DOMAINS.contains(&d.as_str())).cloned().collect::<Vec<_>>().join("\n"),
+            sites: cfg.domains.iter().filter(|d| !DISCORD_DOMAINS.contains(&d.as_str())).cloned().collect(),
+            new_site: String::new(),
+            sites_dirty: false,
             watch_text: cfg.watch_processes.join(", "),
             cfg,
             busy: Arc::default(),
@@ -93,14 +99,31 @@ impl App {
         c.doh_url = if self.doh_choice < DOH_PRESETS.len() { DOH_PRESETS[self.doh_choice].1.into() } else { self.custom_doh.trim().into() };
         c.plain_dns = split_list(&self.plain_text);
         c.watch_processes = split_list(&self.watch_text);
-        c.domains = DISCORD_DOMAINS.iter().map(|s| s.to_string()).collect();
-        for d in split_list(&self.sites_text) {
-            let d = d.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_ascii_lowercase();
-            if !c.domains.contains(&d) {
-                c.domains.push(d);
+        c.domains = DISCORD_DOMAINS.iter().map(|s| s.to_string()).chain(self.sites.iter().cloned()).collect();
+        c
+    }
+
+    /// Kutudaki adresleri (virgül/satır ile ayrılmış olabilir) listeye ekler.
+    fn add_sites(&mut self) {
+        for d in split_list(&self.new_site) {
+            let d = d.trim_start_matches("https://").trim_start_matches("http://");
+            let d = d.split('/').next().unwrap_or("").trim_matches('.').to_ascii_lowercase();
+            if !d.is_empty() && !DISCORD_DOMAINS.contains(&d.as_str()) && !self.sites.contains(&d) {
+                self.sites.push(d);
             }
         }
-        c
+        self.new_site.clear();
+        self.save_sites();
+    }
+
+    /// Yalnızca site listesini ayar dosyasına yazar (diğer ayarlar dosyadaki gibi kalır).
+    fn save_sites(&mut self) {
+        let mut c = config::load().unwrap_or_else(|_| self.build_config());
+        c.domains = self.build_config().domains;
+        if let Err(e) = config::save(&c) {
+            self.log.lock().unwrap().push(format!("Siteler kaydedilemedi: {e}"));
+        }
+        self.sites_dirty = self.status.is_some();
     }
 
     /// İşi arka planda çalıştırır; ilerleme ve sonuç günlük alanına yazılır.
@@ -221,6 +244,7 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if primary_button(ui, "Kur / Güncelle", !busy) {
+                        self.sites_dirty = false;
                         let cfg = self.build_config();
                         self.job(&ctx, move |log| install::install(&cfg, log).map(|_| "Tamam. Discord'u yeniden başlat.".into()));
                     }
@@ -335,8 +359,32 @@ impl eframe::App for App {
                 });
 
                 card(ui, "Ek siteler", |ui| {
-                    hint(ui, "Discord kendiliğinden ekli. Buraya yazdığın sitelere de DoH ve DPI yöntemi uygulanır (her satıra bir site).");
-                    ui.add(egui::TextEdit::multiline(&mut self.sites_text).desired_rows(3).desired_width(f32::INFINITY).hint_text("ornek.com"));
+                    hint(ui, "Discord kendiliğinden ekli. Eklediğin sitelere de DoH ve DPI yöntemi uygulanır.");
+                    let mut remove = None;
+                    for (i, d) in self.sites.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Sil").clicked() {
+                                remove = Some(i);
+                            }
+                            ui.label(RichText::new(d).color(INK));
+                        });
+                    }
+                    if let Some(i) = remove {
+                        self.sites.remove(i);
+                        self.save_sites();
+                    }
+                    ui.horizontal(|ui| {
+                        let r = ui.add(egui::TextEdit::singleline(&mut self.new_site).desired_width(260.0).hint_text("ornek.com"));
+                        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let has = !self.new_site.trim().is_empty();
+                        if (ui.add_enabled(has, egui::Button::new("Ekle")).clicked() || enter) && has {
+                            self.add_sites();
+                            r.request_focus();
+                        }
+                    });
+                    if self.sites_dirty {
+                        hint(ui, "Kaydedildi. Çalışan servise uygulamak için Kur / Güncelle'ye bas.");
+                    }
                 });
 
                 let lines = self.log.lock().unwrap().clone();
