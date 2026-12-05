@@ -35,7 +35,7 @@ pub fn run() -> Result<(), String> {
         viewport: egui::ViewportBuilder::default()
             .with_title("SecDoH")
             .with_inner_size([900.0, 640.0])
-            .with_min_inner_size([780.0, 520.0]),
+            .with_min_inner_size([860.0, 640.0]),
         ..Default::default()
     };
     eframe::run_native("SecDoH", options, Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx))))).map_err(|e| e.to_string())
@@ -64,6 +64,8 @@ struct App {
     cancel: Arc<AtomicBool>,
     status: Option<ServiceState>,
     status_at: Instant,
+    /// Üst sıradaki iki kartın ortak yüksekliği (bir önceki karedeki en uzun içerik)
+    row_h: f32,
 }
 
 impl App {
@@ -90,6 +92,7 @@ impl App {
             cancel: Arc::default(),
             status: install::status(),
             status_at: Instant::now(),
+            row_h: 0.0,
         }
     }
 
@@ -271,10 +274,14 @@ impl eframe::App for App {
                 });
             });
             hint(ui, "Discord ve seçtiğin sitelerin engelini aşar: DNS sorgularını şifreler, gerekirse DPI aracı çalıştırır.");
-            ui.add_space(8.0);
+            ui.add_space(4.0);
 
+            // 2x2 ızgara: üst sıra kartları eşit yükseklikte, alt sıra kartları pencerenin altına kadar uzanır.
+            let row_h = self.row_h;
+            let (mut nat_l, mut nat_r) = (0.0f32, 0.0f32);
             ui.columns(2, |cols| {
-                egui::ScrollArea::vertical().id_salt("left").show(&mut cols[0], |ui| {
+                {
+                    let ui = &mut cols[0];
                     card(ui, "DPI yöntemi", |ui| {
                         let current = TOOLS.iter().find(|(t, _)| *t == self.cfg.dpi_tool).map(|(_, n)| *n).unwrap_or("");
                         egui::ComboBox::from_id_salt("tool").selected_text(current).width(300.0).show_ui(ui, |ui| {
@@ -348,13 +355,15 @@ impl eframe::App for App {
                                 "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
                             });
                         });
+                        nat_l = ui.min_rect().height();
+                        ui.expand_to_include_y(ui.min_rect().top() + row_h);
                     });
 
                     card(ui, "", |ui| {
-                        let open = self.doh_choice != 0 || !self.plain_text.trim().is_empty();
+                        let open = self.doh_choice != 0 || !self.plain_text.trim().is_empty() || self.cfg.doh_all;
                         egui::CollapsingHeader::new(RichText::new("DNS ayarları").color(INK).size(15.0).strong()).default_open(open).show(ui, |ui| {
                             // Etiket solda, alan sağda: dikeyde yer kazandırır.
-                            egui::Grid::new("dns").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
+                            egui::Grid::new("dns").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                                 ui.label("DoH");
                                 let names: Vec<String> = DOH_PRESETS.iter().map(|(n, u)| format!("{n}  {u}")).chain(["Özel adres".into()]).collect();
                                 egui::ComboBox::from_id_salt("doh").selected_text(names[self.doh_choice].clone()).width(260.0).show_ui(ui, |ui| {
@@ -368,13 +377,23 @@ impl eframe::App for App {
                                     ui.add(egui::TextEdit::singleline(&mut self.custom_doh).desired_width(260.0).hint_text("https://.../dns-query"));
                                     ui.end_row();
                                 }
-                                ui.label("Normal DNS").on_hover_text("Discord ve eklediğin siteler dışındaki sorgular için");
+                                ui.label("");
+                                ui.checkbox(&mut self.cfg.doh_all, "Tüm cihaz: bütün siteleri DoH ile çöz").on_hover_text(
+                                    "Yalnızca Discord ve eklediğin siteler değil, bilgisayardaki bütün DNS sorguları şifrelenir. DoH sunucusuna ulaşılamazsa hiçbir site açılmaz. DPI yöntemi yine yalnızca listedeki sitelere uygulanır.",
+                                );
+                                ui.end_row();
+                                ui.label("Normal DNS").on_hover_text(if self.cfg.doh_all {
+                                    "Tüm cihaz modunda yalnızca DoH sunucusunun adını çözmek için kullanılır"
+                                } else {
+                                    "Discord ve eklediğin siteler dışındaki sorgular için"
+                                });
                                 ui.add(egui::TextEdit::singleline(&mut self.plain_text).desired_width(260.0).hint_text("Otomatik (ağın kendi DNS'i)"));
                                 ui.end_row();
                             });
                         });
+                        ui.expand_to_include_y(ui.max_rect().bottom());
                     });
-                });
+                }
 
                 let ui = &mut cols[1];
                 card(ui, "Ek siteler", |ui| {
@@ -406,13 +425,14 @@ impl eframe::App for App {
                     if self.sites_dirty {
                         hint(ui, "Kaydedildi. Çalışan servise uygulamak için Kur / Güncelle'ye bas.");
                     }
+                    nat_r = ui.min_rect().height();
+                    ui.expand_to_include_y(ui.min_rect().top() + row_h);
                 });
 
                 // Durum sağ sütunun kalanını doldurur, her zaman görünür.
                 let lines = self.log.lock().unwrap().clone();
                 card(ui, "Durum", |ui| {
-                    let h = (ui.available_height() - 4.0).max(80.0);
-                    egui::ScrollArea::vertical().id_salt("log").max_height(h).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("log").max_height(ui.available_height()).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
                         if lines.is_empty() && !busy {
                             hint(ui, "Otomatik bul ve kurulum adımları burada görünür.");
                         }
@@ -425,6 +445,11 @@ impl eframe::App for App {
                     });
                 });
             });
+            let h = nat_l.max(nat_r);
+            if (h - self.row_h).abs() > 0.5 {
+                self.row_h = h;
+                ctx.request_repaint();
+            }
         });
     }
 }

@@ -36,6 +36,8 @@ değiştirir. Daha güçlü ayar bazı siteleri bozabilir; **Otomatik bul** çal
 
 - `127.0.0.1:53` üzerinde yerel bir DNS vekili çalışır. Listedeki alan adları (Discord ve
   eklediklerin) DoH ile çözülür; DoH çalışmazsa sorgu şifresiz DNS'e **düşmez**.
+- DNS ayarlarındaki **Tüm cihaz** seçeneğiyle bilgisayarın bütün DNS sorguları DoH ile çözülür
+  (yalnızca DoH sunucusunun kendi adı normal DNS'e gider). DPI yöntemi yine listedeki sitelere uygulanır.
 - Yalnızca internete çıkan ağ bağdaştırıcılarının DNS'i vekile çevrilir; özgün ayar kaydedilir ve
   servis durunca, çökünce ya da kaldırılınca geri yüklenir.
 - Servis çökerse Windows onu birkaç saniyede yeniden başlatır; DPI araçları servisle birlikte kapanır.

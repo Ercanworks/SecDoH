@@ -26,6 +26,9 @@ pub struct Resolver {
     /// Boş ayar = otomatik: servis bunu bağdaştırıcıların kendi DNS'leriyle günceller.
     plain: std::sync::RwLock<Vec<SocketAddr>>,
     domains: Vec<String>,
+    /// Bütün sorgular DoH ile; yalnızca DoH sunucusunun kendi adı normal DNS'e gider (yoksa döngü olur).
+    all: bool,
+    doh_host: String,
 }
 
 impl Resolver {
@@ -40,7 +43,9 @@ impl Resolver {
             .build()
             .map_err(|e| e.to_string())?;
         let domains = cfg.domains.iter().map(|d| d.trim().trim_matches('.').to_ascii_lowercase()).collect();
-        Ok(Self { client, doh_url: cfg.doh_url.clone(), plain: std::sync::RwLock::new(plain), domains })
+        let host = cfg.doh_url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("");
+        let doh_host = host.rsplit_once(':').map_or(host, |(h, _)| h).to_ascii_lowercase();
+        Ok(Self { client, doh_url: cfg.doh_url.clone(), plain: std::sync::RwLock::new(plain), domains, all: cfg.doh_all, doh_host })
     }
 
     pub fn set_plain(&self, servers: &[String]) {
@@ -57,6 +62,9 @@ impl Resolver {
 
     fn is_secure(&self, q: &[u8]) -> bool {
         let Some(name) = qname(q) else { return false };
+        if self.all {
+            return name != self.doh_host;
+        }
         self.domains.iter().any(|d| name == *d || (name.ends_with(d.as_str()) && name[..name.len() - d.len()].ends_with('.')))
     }
 
@@ -252,8 +260,26 @@ mod tests {
             doh_url: "https://1.1.1.1/dns-query".into(),
             plain_dns: vec!["8.8.8.8".into()],
             domains: domains.iter().map(|s| s.to_string()).collect(),
+            doh_all: false,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn all_mode_keeps_doh_host_plain() {
+        let r = Resolver::new(&Config {
+            dpi_tool: crate::config::DpiTool::None,
+            dpi_level: 1,
+            watch_processes: vec![],
+            doh_url: "https://dns.ornek.net:8443/dns-query".into(),
+            plain_dns: vec!["8.8.8.8".into()],
+            domains: vec!["discord.com".into()],
+            doh_all: true,
+        })
+        .unwrap();
+        assert!(r.is_secure(&build_query("example.com")));
+        assert!(r.is_secure(&build_query("discord.com")));
+        assert!(!r.is_secure(&build_query("dns.ornek.net")));
     }
 
     #[test]

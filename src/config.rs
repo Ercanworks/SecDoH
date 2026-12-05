@@ -50,6 +50,9 @@ pub struct Config {
     pub plain_dns: Vec<String>,
     /// Bu alan adları ve alt alan adları DoH ile çözülür, DPI aracı da yalnızca bunlara uygulanır.
     pub domains: Vec<String>,
+    /// true: listedekiler değil bütün DNS sorguları DoH ile çözülür (tüm cihaz).
+    #[serde(default)]
+    pub doh_all: bool,
 }
 
 impl Config {
@@ -61,6 +64,7 @@ impl Config {
             doh_url: DOH_PRESETS[0].1.to_string(),
             plain_dns,
             domains: DISCORD_DOMAINS.iter().map(|s| s.to_string()).collect(),
+            doh_all: false,
         }
     }
 }
