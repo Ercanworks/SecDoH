@@ -1,0 +1,117 @@
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::path::PathBuf;
+
+pub const DISCORD_DOMAINS: &[&str] = &[
+    "discord.com",
+    "discord.gg",
+    "discord.co",
+    "discord.media",
+    "discord.new",
+    "discord.gift",
+    "discordapp.com",
+    "discordapp.net",
+    "discordcdn.com",
+    "discordstatus.com",
+];
+
+/// Kullanıcının kendi kurduğu DPI araçlarının süreç adları ("Kendi aracım" modu).
+pub const DPI_PROCESSES: &[&str] = &["goodbyedpi.exe", "ciadpi.exe", "winws.exe"];
+
+pub const DOH_PRESETS: &[(&str, &str)] = &[
+    ("Cloudflare", "https://1.1.1.1/dns-query"),
+    ("Google", "https://8.8.8.8/dns-query"),
+    ("Quad9", "https://9.9.9.9/dns-query"),
+];
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum DpiTool {
+    /// DPI aracı yok, yalnızca DoH.
+    None,
+    /// Gömülü GoodbyeDPI.
+    GoodbyeDpi,
+    /// Gömülü ByeDPI + ProxiFyre.
+    ByeDpi,
+    /// Gömülü ByeDPI + Discord Drover DLL'i (sürücüsüz, yalnızca Discord).
+    Drover,
+    /// Kullanıcının kendi aracı: o açıkken DNS yönlendirilir.
+    External,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Config {
+    pub dpi_tool: DpiTool,
+    /// 1 (hafif) ... dpi::LEVELS (en güçlü)
+    pub dpi_level: u8,
+    pub watch_processes: Vec<String>,
+    pub doh_url: String,
+    /// Listede olmayan alan adlarının gönderileceği normal DNS sunucuları.
+    pub plain_dns: Vec<String>,
+    /// Bu alan adları ve alt alan adları DoH ile çözülür, DPI aracı da yalnızca bunlara uygulanır.
+    pub domains: Vec<String>,
+}
+
+impl Config {
+    pub fn default_with(plain_dns: Vec<String>) -> Self {
+        Config {
+            dpi_tool: DpiTool::GoodbyeDpi,
+            dpi_level: 3,
+            watch_processes: DPI_PROCESSES.iter().map(|s| s.to_string()).collect(),
+            doh_url: DOH_PRESETS[0].1.to_string(),
+            plain_dns,
+            domains: DISCORD_DOMAINS.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+}
+
+/// Portable: ayar, günlük ve durum dosyaları exe'nin yanında tutulur.
+pub fn data_dir() -> PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn config_path() -> PathBuf {
+    data_dir().join("config.toml")
+}
+
+pub fn load() -> Result<Config, String> {
+    let p = config_path();
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("{} okunamadı: {e}", p.display()))?;
+    toml::from_str(&text).map_err(|e| format!("{} hatalı: {e}", p.display()))
+}
+
+pub fn save(cfg: &Config) -> Result<(), String> {
+    std::fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
+    let text = toml::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    std::fs::write(config_path(), text).map_err(|e| e.to_string())
+}
+
+/// Konsola bir satır yazar. Çıktı yönlendirilmişse (pipe, betik) konsolun kod sayfasına
+/// çevrilir; yoksa PowerShell UTF-8'i Türkçe kod sayfası (857) sanıp karakterleri bozar.
+pub fn out(msg: &str, err: bool) {
+    use std::io::IsTerminal;
+    let line = format!("{msg}
+");
+    let terminal = if err { std::io::stderr().is_terminal() } else { std::io::stdout().is_terminal() };
+    let cp = unsafe { windows::Win32::System::Console::GetConsoleOutputCP() };
+    let bytes = if terminal || cp == 0 || cp == 65001 {
+        line.into_bytes()
+    } else {
+        use windows::Win32::Globalization::{WC_NO_BEST_FIT_CHARS, WideCharToMultiByte};
+        let wide: Vec<u16> = line.encode_utf16().collect();
+        let n = unsafe { WideCharToMultiByte(cp, WC_NO_BEST_FIT_CHARS, &wide, None, None, None) };
+        let mut buf = vec![0u8; n.max(0) as usize];
+        unsafe { WideCharToMultiByte(cp, WC_NO_BEST_FIT_CHARS, &wide, Some(&mut buf), None, None) };
+        buf
+    };
+    let _ = if err { std::io::stderr().write_all(&bytes) } else { std::io::stdout().write_all(&bytes) };
+}
+
+pub fn log(msg: &str) {
+    out(msg, false);
+    let _ = std::fs::create_dir_all(data_dir());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("secdoh.log")) {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        let _ = writeln!(f, "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}] {msg}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    }
+}

@@ -1,0 +1,334 @@
+﻿//! Kurulum ve ayar penceresi (egui).
+
+use crate::config::{self, Config, DpiTool, DISCORD_DOMAINS, DOH_PRESETS};
+use crate::{dpi, install, probe, sysdns};
+use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use windows_service::service::ServiceState;
+
+// DESIGN.md renkleri
+const CANVAS: Color32 = Color32::from_rgb(0x01, 0x01, 0x02);
+const SURFACE1: Color32 = Color32::from_rgb(0x0f, 0x10, 0x11);
+const SURFACE2: Color32 = Color32::from_rgb(0x14, 0x15, 0x16);
+const SURFACE3: Color32 = Color32::from_rgb(0x18, 0x19, 0x1a);
+const HAIRLINE: Color32 = Color32::from_rgb(0x23, 0x25, 0x2a);
+const HAIRLINE_STRONG: Color32 = Color32::from_rgb(0x34, 0x34, 0x3a);
+const INK: Color32 = Color32::from_rgb(0xf7, 0xf8, 0xf8);
+const INK_MUTED: Color32 = Color32::from_rgb(0xd0, 0xd6, 0xe0);
+const INK_SUBTLE: Color32 = Color32::from_rgb(0x8a, 0x8f, 0x98);
+const PRIMARY: Color32 = Color32::from_rgb(0x5e, 0x6a, 0xd2);
+const PRIMARY_HOVER: Color32 = Color32::from_rgb(0x82, 0x8f, 0xff);
+const SUCCESS: Color32 = Color32::from_rgb(0x27, 0xa6, 0x44);
+
+const TOOLS: &[(DpiTool, &str)] = &[
+    (DpiTool::GoodbyeDpi, "GoodbyeDPI (önerilen)"),
+    (DpiTool::ByeDpi, "ByeDPI + ProxiFyre"),
+    (DpiTool::Drover, "ByeDPI + Discord DLL (sürücüsüz)"),
+    (DpiTool::None, "Yok, yalnızca DoH"),
+    (DpiTool::External, "Kendi aracım (açıkken devreye gir)"),
+];
+
+pub fn run() -> Result<(), String> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("SecDoH")
+            .with_inner_size([520.0, 720.0])
+            .with_min_inner_size([460.0, 520.0]),
+        ..Default::default()
+    };
+    eframe::run_native("SecDoH", options, Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx))))).map_err(|e| e.to_string())
+}
+
+fn split_list(s: &str) -> Vec<String> {
+    s.split([',', ' ', ';', '\n', '\r']).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
+}
+
+struct App {
+    cfg: Config,
+    doh_choice: usize,
+    custom_doh: String,
+    plain_text: String,
+    sites_text: String,
+    watch_text: String,
+    busy: Arc<AtomicBool>,
+    log: Arc<Mutex<Vec<String>>>,
+    found: Arc<Mutex<Option<probe::Outcome>>>,
+    status: Option<ServiceState>,
+    status_at: Instant,
+}
+
+impl App {
+    fn new(ctx: &egui::Context) -> Self {
+        style(ctx);
+        let cfg = config::load().unwrap_or_else(|_| {
+            // Boş = otomatik: ağın kendi DNS'i kullanılır, ağ değişince de çalışır.
+            Config::default_with(Vec::new())
+        });
+        let doh_choice = DOH_PRESETS.iter().position(|(_, u)| *u == cfg.doh_url).unwrap_or(DOH_PRESETS.len());
+        App {
+            doh_choice,
+            custom_doh: if doh_choice == DOH_PRESETS.len() { cfg.doh_url.clone() } else { String::new() },
+            plain_text: cfg.plain_dns.join(", "),
+            sites_text: cfg.domains.iter().filter(|d| !DISCORD_DOMAINS.contains(&d.as_str())).cloned().collect::<Vec<_>>().join("\n"),
+            watch_text: cfg.watch_processes.join(", "),
+            cfg,
+            busy: Arc::default(),
+            log: Arc::default(),
+            found: Arc::default(),
+            status: install::status(),
+            status_at: Instant::now(),
+        }
+    }
+
+    /// Penceredeki alanlardan ayar dosyasını oluşturur.
+    fn build_config(&self) -> Config {
+        let mut c = self.cfg.clone();
+        c.doh_url = if self.doh_choice < DOH_PRESETS.len() { DOH_PRESETS[self.doh_choice].1.into() } else { self.custom_doh.trim().into() };
+        c.plain_dns = split_list(&self.plain_text);
+        c.watch_processes = split_list(&self.watch_text);
+        c.domains = DISCORD_DOMAINS.iter().map(|s| s.to_string()).collect();
+        for d in split_list(&self.sites_text) {
+            let d = d.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_ascii_lowercase();
+            if !c.domains.contains(&d) {
+                c.domains.push(d);
+            }
+        }
+        c
+    }
+
+    /// İşi arka planda çalıştırır; ilerleme ve sonuç günlük alanına yazılır.
+    fn job(&self, ctx: &egui::Context, f: impl FnOnce(&dyn Fn(String)) -> Result<String, String> + Send + 'static) {
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (busy, log, ctx) = (self.busy.clone(), self.log.clone(), ctx.clone());
+        log.lock().unwrap().clear();
+        std::thread::spawn(move || {
+            let push = |m: String| {
+                log.lock().unwrap().push(m);
+                ctx.request_repaint();
+            };
+            match f(&push) {
+                Ok(m) => push(m),
+                Err(e) => push(format!("Hata: {e}")),
+            }
+            busy.store(false, Ordering::SeqCst);
+            ctx.request_repaint();
+        });
+    }
+}
+
+fn style(ctx: &egui::Context) {
+    // Segoe UI: Türkçe karakterler ve Windows'a uygun görünüm için.
+    if let Ok(data) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
+        ctx.add_font(egui::epaint::text::FontInsert {
+            name: "segoe".into(),
+            data: egui::FontData::from_owned(data),
+            families: vec![egui::epaint::text::InsertFontFamily {
+                family: egui::FontFamily::Proportional,
+                priority: egui::epaint::text::FontPriority::Highest,
+            }],
+        });
+    }
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = CANVAS;
+    v.window_fill = SURFACE1;
+    v.extreme_bg_color = SURFACE1;
+    v.faint_bg_color = SURFACE2;
+    v.override_text_color = Some(INK_MUTED);
+    v.selection.bg_fill = PRIMARY;
+    v.selection.stroke = Stroke::new(1.0, INK);
+    v.hyperlink_color = PRIMARY_HOVER;
+    let r = CornerRadius::same(6);
+    for (w, fill, stroke) in [
+        (&mut v.widgets.noninteractive, SURFACE2, HAIRLINE),
+        (&mut v.widgets.inactive, SURFACE3, HAIRLINE_STRONG),
+        (&mut v.widgets.hovered, SURFACE3, PRIMARY_HOVER),
+        (&mut v.widgets.active, SURFACE3, PRIMARY),
+        (&mut v.widgets.open, SURFACE3, PRIMARY),
+    ] {
+        w.bg_fill = fill;
+        w.weak_bg_fill = fill;
+        w.bg_stroke = Stroke::new(1.0, stroke);
+        w.corner_radius = r;
+    }
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, INK_MUTED);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, INK_MUTED);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0, INK);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, INK);
+    ctx.set_visuals(v);
+    ctx.global_style_mut(|s| {
+        use egui::{FontId, TextStyle};
+        s.text_styles.insert(TextStyle::Body, FontId::proportional(14.0));
+        s.text_styles.insert(TextStyle::Button, FontId::proportional(14.0));
+        s.text_styles.insert(TextStyle::Heading, FontId::proportional(18.0));
+        s.text_styles.insert(TextStyle::Small, FontId::proportional(12.0));
+        s.text_styles.insert(TextStyle::Monospace, FontId::monospace(12.0));
+        s.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        s.spacing.button_padding = egui::vec2(14.0, 6.0);
+        s.spacing.slider_width = 260.0;
+    });
+}
+
+fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(SURFACE1)
+        .stroke(Stroke::new(1.0, HAIRLINE))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(16)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).color(INK).size(15.0).strong());
+            ui.add_space(4.0);
+            add(ui);
+        });
+    ui.add_space(12.0);
+}
+
+fn hint(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).color(INK_SUBTLE).small());
+}
+
+fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
+    let b = egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY).stroke(Stroke::NONE);
+    ui.add_enabled(enabled, b).clicked()
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let busy = self.busy.load(Ordering::SeqCst);
+        if self.status_at.elapsed() > Duration::from_secs(2) {
+            self.status = install::status();
+            self.status_at = Instant::now();
+        }
+        ctx.request_repaint_after(Duration::from_secs(2));
+        if let Some(o) = self.found.lock().unwrap().take() {
+            self.cfg.dpi_tool = o.tool;
+            self.cfg.dpi_level = o.level;
+        }
+
+        // Ana butonlar her zaman görünsün diye alta sabit.
+        egui::Panel::bottom("actions")
+            .frame(egui::Frame::new().fill(CANVAS).inner_margin(egui::Margin { left: 16, right: 16, top: 10, bottom: 14 }).stroke(egui::Stroke::new(1.0, HAIRLINE)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if primary_button(ui, "Kur / Güncelle", !busy) {
+                        let cfg = self.build_config();
+                        self.job(&ctx, move |log| install::install(&cfg, log).map(|_| "Tamam. Discord'u yeniden başlat.".into()));
+                    }
+                    let leftovers = self.status.is_some() || dpi::bin_dir().exists() || !sysdns::load_state().adapters.is_empty();
+                    if ui.add_enabled(!busy && leftovers, egui::Button::new("Kaldır")).clicked() {
+                        self.job(&ctx, |_| install::uninstall());
+                    }
+                });
+                hint(ui, "Servis bu klasördeki exe'yi kullanır: kurduktan sonra klasörü taşıma ya da silme.");
+            });
+
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(CANVAS).inner_margin(16)).show(ui, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.heading(RichText::new("SecDoH").color(INK));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (text, color) = match self.status {
+                            Some(ServiceState::Running) => ("● Çalışıyor", SUCCESS),
+                            Some(_) => ("● Kurulu, durdu", INK_SUBTLE),
+                            None => ("● Kurulu değil", INK_SUBTLE),
+                        };
+                        ui.label(RichText::new(text).color(color));
+                    });
+                });
+                hint(ui, "Discord ve seçtiğin sitelerin engelini aşar: DNS sorgularını şifreler, gerekirse DPI aracı çalıştırır.");
+                ui.add_space(8.0);
+
+                card(ui, "DPI yöntemi", |ui| {
+                    let current = TOOLS.iter().find(|(t, _)| *t == self.cfg.dpi_tool).map(|(_, n)| *n).unwrap_or("");
+                    egui::ComboBox::from_id_salt("tool").selected_text(current).width(300.0).show_ui(ui, |ui| {
+                        for (t, n) in TOOLS {
+                            ui.selectable_value(&mut self.cfg.dpi_tool, *t, *n);
+                        }
+                    });
+                    match self.cfg.dpi_tool {
+                        DpiTool::GoodbyeDpi | DpiTool::ByeDpi | DpiTool::Drover => {
+                            ui.add_space(4.0);
+                            ui.add(egui::Slider::new(&mut self.cfg.dpi_level, 1..=dpi::LEVELS).text("Güç"));
+                            ui.label(RichText::new(dpi::level_name(self.cfg.dpi_level)).color(INK));
+                            ui.label(RichText::new(dpi::level_args(self.cfg.dpi_tool, self.cfg.dpi_level)).monospace().color(INK_SUBTLE));
+                            if self.cfg.dpi_tool == DpiTool::ByeDpi {
+                                hint(ui, "Discord ve tarayıcılar ProxiFyre ile ByeDPI'den geçirilir. Gerekirse Windows Packet Filter sürücüsü üreticisinden indirilip kurulur.");
+                            }
+                            if self.cfg.dpi_tool == DpiTool::Drover {
+                                hint(ui, "Yalnızca Discord: Discord Drover (version.dll) Discord'u ByeDPI'ye yönlendirir, sürücü gerekmez. Discord güncellenince DLL yeni sürüme kendiliğinden kopyalanır. Kurduktan sonra Discord'u yeniden başlat.");
+                            }
+                        }
+                        DpiTool::External => {
+                            hint(ui, "Bu süreçlerden biri açıkken DNS yönlendirilir:");
+                            ui.text_edit_singleline(&mut self.watch_text);
+                        }
+                        DpiTool::None => hint(ui, "Yalnızca DNS engelini aşar. Sağlayıcın SNI/DPI ile engelliyorsa yetmez."),
+                    }
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!busy, egui::Button::new("Otomatik bul")).clicked() {
+                            let cfg = self.build_config();
+                            let found = self.found.clone();
+                            self.job(&ctx, move |log| {
+                                log("Servis durduruluyor, testler başlıyor...".into());
+                                install::stop()?;
+                                match probe::run(&cfg, false, log)? {
+                                    Some(o) => {
+                                        let msg = match o.tool {
+                                            DpiTool::None => "Öneri: DPI aracı gerekmiyor, yalnızca DoH yeterli.".to_string(),
+                                            t => format!("Öneri: {:?}, güç {} ({}). Ayar seçildi, Kur'a bas.", t, o.level, dpi::level_name(o.level)),
+                                        };
+                                        *found.lock().unwrap() = Some(o);
+                                        Ok(msg)
+                                    }
+                                    None => Err("Hiçbir ayar bütün adresleri açamadı. Sağlayıcın IP engeli uyguluyor olabilir.".into()),
+                                }
+                            });
+                        }
+                        hint(ui, "Bu bilgisayarda çalışan en hafif ayarı dener (1-2 dk).");
+                    });
+                });
+
+                card(ui, "DNS", |ui| {
+                    ui.label("DoH sunucusu");
+                    let names: Vec<String> = DOH_PRESETS.iter().map(|(n, u)| format!("{n}  {u}")).chain(["Özel adres".into()]).collect();
+                    egui::ComboBox::from_id_salt("doh").selected_text(names[self.doh_choice].clone()).width(300.0).show_ui(ui, |ui| {
+                        for (i, n) in names.iter().enumerate() {
+                            ui.selectable_value(&mut self.doh_choice, i, n);
+                        }
+                    });
+                    if self.doh_choice == DOH_PRESETS.len() {
+                        ui.add(egui::TextEdit::singleline(&mut self.custom_doh).hint_text("https://.../dns-query"));
+                    }
+                    ui.label("Diğer siteler için normal DNS");
+                    ui.add(egui::TextEdit::singleline(&mut self.plain_text).hint_text("Otomatik (ağın kendi DNS'i)"));
+                });
+
+                card(ui, "Ek siteler", |ui| {
+                    hint(ui, "Discord kendiliğinden ekli. Buraya yazdığın sitelere de DoH ve DPI yöntemi uygulanır (her satıra bir site).");
+                    ui.add(egui::TextEdit::multiline(&mut self.sites_text).desired_rows(3).desired_width(f32::INFINITY).hint_text("ornek.com"));
+                });
+
+                let lines = self.log.lock().unwrap().clone();
+                if !lines.is_empty() || busy {
+                    card(ui, "Durum", |ui| {
+                        egui::ScrollArea::vertical().max_height(140.0).stick_to_bottom(true).show(ui, |ui| {
+                            for l in &lines {
+                                ui.label(RichText::new(l).monospace());
+                            }
+                            if busy {
+                                ui.spinner();
+                            }
+                        });
+                    });
+                }
+
+            });
+        });
+    }
+}

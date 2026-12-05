@@ -1,0 +1,20 @@
+SecDoH aşağıdaki programları değiştirmeden içinde taşır. Her biri kendi lisansıyla
+dağıtılır; lisans metinleri bu klasördedir.
+
+Program               Sürüm      Lisans         Kaynak kodu
+GoodbyeDPI            0.2.3rc3   Apache-2.0     https://github.com/ValdikSS/GoodbyeDPI
+WinDivert             2.x        LGPL-3.0       https://github.com/basil00/WinDivert
+ByeDPI (ciadpi)       0.17.3     MIT            https://github.com/hufrea/byedpi/tree/v0.17.3
+ProxiFyre             2.9.0      AGPL-3.0       https://github.com/wiresock/proxifyre/tree/v2.9.0
+  ProxiFyre ile gelen kütüphaneler:
+  NLog                           BSD-3-Clause   https://github.com/NLog/NLog
+  Newtonsoft.Json                MIT            https://github.com/JamesNK/Newtonsoft.Json
+  Topshelf                       Apache-2.0     https://github.com/Topshelf/Topshelf
+
+ProxiFyre AGPL-3.0 lisanslıdır; SecDoH onu değiştirmeden, ayrı bir program olarak
+çalıştırır. Kullanılan sürümün tam kaynak kodu yukarıdaki adrestedir.
+
+SecDoH ile DAĞITILMAYAN, gerektiğinde kurulum sırasında üreticisinin kendi sayfasından
+indirilip SHA256 ile doğrulanan bileşenler (üreticilerinin kendi koşulları geçerlidir):
+  Windows Packet Filter 3.6.2   https://github.com/wiresock/ndisapi
+  Discord Drover 0.9            https://github.com/hdrover/discord-drover

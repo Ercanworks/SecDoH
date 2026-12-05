@@ -1,0 +1,66 @@
+# SecDoH
+
+Windows 10/11 için tek tıkla Discord erişimi. Discord'un (ve istediğin sitelerin) DNS sorgularını
+DNS-over-HTTPS ile şifreler, gerekirse bir DPI aşma aracını kurup yönetir. Diğer sitelerin
+DNS sorguları ağının normal DNS'iyle devam eder.
+
+Kurulum gerektirmeyen tek bir exe'dir: GoodbyeDPI, ByeDPI ve ProxiFyre içinde gelir, ayrıca bir
+şey indirmen ya da bilmen gerekmez.
+
+## Kullanım
+
+1. [Releases](../../releases) sayfasından zip'i indir, bir klasöre aç.
+2. `secdoh.exe`'yi aç (yönetici izni ister).
+3. İstersen **Otomatik bul**'a bas: bu bilgisayarda engeli aşan en hafif ayarı dener.
+4. **Kur / Güncelle**'ye bas, Discord'u yeniden başlat.
+
+Kurulumdan sonra exe'nin klasörünü taşıma ya da silme: servis o exe'yi kullanır.
+Kaldırmak için arayüzdeki **Kaldır** butonu ya da `Kaldir.cmd` yeterlidir; DNS ayarları eski
+haline döner, kurulan her şey silinir.
+
+## Yöntemler
+
+| Yöntem | Ne yapar | Kapsam |
+|---|---|---|
+| GoodbyeDPI (önerilen) | Paket bölme ve sahte paketlerle SNI engelini aşar | Listedeki alan adları, bütün programlar |
+| ByeDPI + ProxiFyre | Discord ve tarayıcıları yerel ByeDPI vekiline yönlendirir (Windows Packet Filter sürücüsü gerekir, gerekirse indirilir) | Discord ve tarayıcılar |
+| ByeDPI + Discord DLL (sürücüsüz) | Discord Drover ile Discord'u ByeDPI'ye yönlendirir; Discord güncellenince DLL yeni sürüme kendiliğinden kopyalanır | Yalnızca Discord |
+| Yok, yalnızca DoH | Yalnızca DNS engelini aşar | Listedeki alan adları |
+| Kendi aracım | Kendi açtığın GoodbyeDPI/ByeDPI/zapret açıkken DNS'i devreye alır | Listedeki alan adları |
+
+**Güç** kaydırıcısı (1-6) hafif paket bölmeden sahte paketli güçlü yöntemlere kadar ayarları
+değiştirir. Daha güçlü ayar bazı siteleri bozabilir; en hafif çalışan ayarı **Otomatik bul** seçer.
+
+## Nasıl çalışır
+
+- `127.0.0.1:53` üzerinde yerel bir DNS vekili çalışır. Listedeki alan adları (Discord ve
+  eklediklerin) DoH ile çözülür; DoH çalışmazsa sorgu şifresiz DNS'e **düşmez**.
+- Yalnızca internete çıkan ağ bağdaştırıcılarının DNS'i vekile çevrilir; özgün ayar kaydedilir ve
+  servis durunca, çökünce ya da kaldırılınca geri yüklenir.
+- Servis çökerse Windows onu birkaç saniyede yeniden başlatır; DPI araçları servisle birlikte kapanır.
+- Ayar, günlük ve durum dosyaları exe'nin yanında tutulur (taşınabilir).
+
+## Derleme
+
+```powershell
+cargo build --release
+```
+
+Rust 2024 sürümü gerekir. Proje klasörünün yolu uzunsa Windows'un 260 karakter sınırı yüzünden
+derleme hata verebilir; o zaman `CARGO_TARGET_DIR`'i kısa bir klasöre yönlendir.
+
+Komut satırı: `secdoh install | uninstall | probe [--all] | run | test-proxy [port]`.
+
+## Üçüncü taraf yazılımlar
+
+`vendor/` klasöründeki programlar değiştirilmeden, kendi lisanslarıyla dağıtılır:
+GoodbyeDPI (Apache-2.0), WinDivert (LGPL-3.0), ByeDPI (MIT), ProxiFyre (AGPL-3.0) ve
+ProxiFyre'ın kütüphaneleri. Ayrıntılar ve kaynak kodu adresleri:
+[vendor/licenses/NOTICE.txt](vendor/licenses/NOTICE.txt).
+
+Windows Packet Filter sürücüsü ve Discord Drover SecDoH ile dağıtılmaz; yalnızca o yöntem
+seçilirse kurulum sırasında üreticisinin GitHub sayfasından indirilip SHA256 ile doğrulanır.
+
+## Lisans
+
+SecDoH'un kendi kodu [MIT](LICENSE) lisanslıdır.
