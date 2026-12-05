@@ -23,7 +23,7 @@ Kullanım:
   secdoh               ayar ve kurulum penceresi (yönetici izni ister)
   secdoh install       exe'nin yanındaki config.toml ile kur (yönetici)
   secdoh uninstall     kaldır ve DNS ayarlarını geri yükle
-  secdoh probe [--all] otomatik bulma testi (--all: ilk başarıda durmadan hepsini dener)
+  secdoh probe [--all] ayardaki yöntemi bütün güç seviyelerinde dener (--all: bütün yöntemleri)
   secdoh run           servis kurmadan ön planda çalıştır (yönetici, Ctrl+C ile dur)
   secdoh test-proxy P  sistem DNS'ine dokunmadan vekili 127.0.0.1:P üzerinde aç";
 
@@ -58,10 +58,13 @@ fn main() {
         "uninstall" => install::uninstall().map(|m| config::out(&m, false)),
         "probe" => config::load().and_then(|cfg| {
             install::stop()?;
-            match probe::run(&cfg, args.get(1).is_some_and(|a| a == "--all"), &|m| config::out(&m, false))? {
-                Some(o) => config::out(&format!("Öneri: {:?} seviye {}", o.tool, o.level), false),
-                None => config::out("Hiçbir ayar çalışmadı", false),
-            }
+            let tools = if args.get(1).is_some_and(|a| a == "--all") {
+                vec![config::DpiTool::None, config::DpiTool::GoodbyeDpi, config::DpiTool::ByeDpi]
+            } else {
+                vec![cfg.dpi_tool]
+            };
+            let found = probe::run(&cfg, &tools, &std::sync::atomic::AtomicBool::new(false), &|m| config::out(&m, false))?;
+            config::out(&if found.is_empty() { "Hiçbir ayar çalışmadı".into() } else { format!("Çalışanlar: {}", probe::summary(&found)) }, false);
             Ok(())
         }),
         "run" => config::load().and_then(|cfg| {

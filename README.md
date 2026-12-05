@@ -11,7 +11,8 @@ Kurulum gerektirmeyen tek bir exe'dir: GoodbyeDPI, ByeDPI ve ProxiFyre içinde g
 
 1. [Releases](../../releases) sayfasından zip'i indir, bir klasöre aç.
 2. `secdoh.exe`'yi aç (yönetici izni ister).
-3. İstersen **Otomatik bul**'a bas: bu bilgisayarda engeli aşan en hafif ayarı dener.
+3. Bir yöntem seç, istersen **Otomatik bul**'a bas: seçili yöntemi bütün güç seviyelerinde dener,
+   çalışanları listeler ve en hafifini seçer. **Durdur** ile istediğin an kesebilirsin.
 4. **Kur / Güncelle**'ye bas, Discord'u yeniden başlat.
 
 Kurulumdan sonra exe'nin klasörünü taşıma ya da silme: servis o exe'yi kullanır.
@@ -29,7 +30,7 @@ haline döner, kurulan her şey silinir.
 | Kendi aracım | Kendi açtığın GoodbyeDPI/ByeDPI/zapret açıkken DNS'i devreye alır | Listedeki alan adları |
 
 **Güç** kaydırıcısı (1-6) hafif paket bölmeden sahte paketli güçlü yöntemlere kadar ayarları
-değiştirir. Daha güçlü ayar bazı siteleri bozabilir; en hafif çalışan ayarı **Otomatik bul** seçer.
+değiştirir. Daha güçlü ayar bazı siteleri bozabilir; **Otomatik bul** çalışan seviyeleri gösterir.
 
 ## Nasıl çalışır
 

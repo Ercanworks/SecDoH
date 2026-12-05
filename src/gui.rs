@@ -55,6 +55,9 @@ struct App {
     busy: Arc<AtomicBool>,
     log: Arc<Mutex<Vec<String>>>,
     found: Arc<Mutex<Option<probe::Outcome>>>,
+    /// Otomatik bul çalışıyor mu, durdurulması istendi mi
+    probing: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
     status: Option<ServiceState>,
     status_at: Instant,
 }
@@ -77,6 +80,8 @@ impl App {
             busy: Arc::default(),
             log: Arc::default(),
             found: Arc::default(),
+            probing: Arc::default(),
+            cancel: Arc::default(),
             status: install::status(),
             status_at: Instant::now(),
         }
@@ -271,26 +276,46 @@ impl eframe::App for App {
                     }
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!busy, egui::Button::new("Otomatik bul")).clicked() {
+                        let probing = busy && self.probing.load(Ordering::SeqCst);
+                        if probing {
+                            if ui.add_enabled(!self.cancel.load(Ordering::SeqCst), egui::Button::new("Durdur")).clicked() {
+                                self.cancel.store(true, Ordering::SeqCst);
+                            }
+                        } else if ui.add_enabled(!busy && self.cfg.dpi_tool != DpiTool::External, egui::Button::new("Otomatik bul")).clicked() {
                             let cfg = self.build_config();
-                            let found = self.found.clone();
+                            let tool = cfg.dpi_tool;
+                            let (found, probing, cancel) = (self.found.clone(), self.probing.clone(), self.cancel.clone());
+                            probing.store(true, Ordering::SeqCst);
+                            cancel.store(false, Ordering::SeqCst);
                             self.job(&ctx, move |log| {
-                                log("Servis durduruluyor, testler başlıyor...".into());
-                                install::stop()?;
-                                match probe::run(&cfg, false, log)? {
+                                let r = (|| {
+                                    log(format!("Servis durduruluyor, {} deneniyor...", probe::tool_name(tool)));
+                                    install::stop()?;
+                                    probe::run(&cfg, &[tool], &cancel, log)
+                                })();
+                                probing.store(false, Ordering::SeqCst);
+                                let list = r?;
+                                let stopped = cancel.load(Ordering::SeqCst);
+                                match list.first() {
+                                    None if stopped => Ok("Çalışan bir güç seviyesi bulunamadan durduruldu.".into()),
+                                    None => Err("Bu yöntem hiçbir güç seviyesinde bütün adresleri açamadı. Başka bir yöntem seç; hiçbiri olmuyorsa sağlayıcın IP engeli uyguluyor olabilir.".into()),
                                     Some(o) => {
-                                        let msg = match o.tool {
-                                            DpiTool::None => "Öneri: DPI aracı gerekmiyor, yalnızca DoH yeterli.".to_string(),
-                                            t => format!("Öneri: {:?}, güç {} ({}). Ayar seçildi, Kur'a bas.", t, o.level, dpi::level_name(o.level)),
+                                        let msg = if tool == DpiTool::None {
+                                            "Çalıştı: yalnızca DoH yeterli.".to_string()
+                                        } else {
+                                            format!("Çalışanlar: {}. En hafifi (güç {}) seçildi, Kur'a bas.", probe::summary(&list), o.level)
                                         };
-                                        *found.lock().unwrap() = Some(o);
+                                        *found.lock().unwrap() = Some(probe::Outcome { tool: o.tool, level: o.level });
                                         Ok(msg)
                                     }
-                                    None => Err("Hiçbir ayar bütün adresleri açamadı. Sağlayıcın IP engeli uyguluyor olabilir.".into()),
                                 }
                             });
                         }
-                        hint(ui, "Bu bilgisayarda çalışan en hafif ayarı dener (1-2 dk).");
+                        hint(ui, if self.cfg.dpi_tool == DpiTool::External {
+                            "Kendi aracınla otomatik bul kullanılamaz."
+                        } else {
+                            "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
+                        });
                     });
                 });
 

@@ -1,8 +1,9 @@
-//! Otomatik bulma: bu bilgisayarda hangi DPI aracının hangi seviyede çalıştığını dener.
+//! Otomatik bulma: seçilen DPI yönteminin bu bilgisayarda hangi güç seviyelerinde çalıştığını dener.
 
 use crate::config::{Config, DpiTool, DISCORD_DOMAINS, DPI_PROCESSES};
 use crate::{dpi, proxy, sysdns};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const TEST_PORT: u16 = 10801;
@@ -49,8 +50,8 @@ fn first_a(r: &[u8]) -> Option<Ipv4Addr> {
 }
 
 /// Adresler HTTPS ile açılabiliyor mu? Herhangi bir HTTP yanıtı = bağlantı kuruldu.
-/// `socks` verilirse istekler o porttaki ByeDPI üzerinden gider.
-async fn check(addrs: &[(String, IpAddr)], socks: Option<u16>) -> usize {
+/// `socks` verilirse istekler o porttaki ByeDPI üzerinden gider. Durdurulursa yarıda keser.
+async fn check(addrs: &[(String, IpAddr)], socks: Option<u16>, cancel: &AtomicBool) -> usize {
     let mut b = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(6));
     for (host, ip) in addrs {
         b = b.resolve(host, SocketAddr::new(*ip, 443));
@@ -64,6 +65,9 @@ async fn check(addrs: &[(String, IpAddr)], socks: Option<u16>) -> usize {
     let Ok(client) = b.build() else { return 0 };
     let mut ok = 0;
     for (host, _) in addrs {
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
         if client.get(format!("https://{host}/")).send().await.is_ok() {
             ok += 1;
         }
@@ -76,9 +80,20 @@ pub struct Outcome {
     pub level: u8,
 }
 
-/// Araç ve seviyeleri dener, çalışan en hafif ayarı döndürür. `full` ise ilk başarıda
-/// durmadan hepsini dener (karşılaştırma için). `log` her adımda ilerleme yazısı alır.
-pub fn run(cfg: &Config, full: bool, log: &dyn Fn(String)) -> Result<Option<Outcome>, String> {
+pub fn tool_name(tool: DpiTool) -> &'static str {
+    match tool {
+        DpiTool::GoodbyeDpi => "GoodbyeDPI",
+        DpiTool::ByeDpi => "ByeDPI + ProxiFyre",
+        DpiTool::Drover => "ByeDPI + Discord DLL",
+        DpiTool::None => "Yalnızca DoH",
+        DpiTool::External => "Kendi aracım",
+    }
+}
+
+/// Verilen yöntemleri bütün güç seviyelerinde dener ve bütün adresleri açan ayarları döndürür
+/// (ilk başarıda durmaz). `cancel` kurulunca o ana kadar bulunanlarla döner.
+/// ProxiFyre ve DLL yöntemleri de ByeDPI'yi kullandığı için ByeDPI vekiliyle test edilir.
+pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(String)) -> Result<Vec<Outcome>, String> {
     let others: Vec<String> = DPI_PROCESSES.iter().map(|s| s.to_string()).collect();
     if sysdns::any_running(&others) {
         return Err("Başka bir DPI aracı (GoodbyeDPI, ByeDPI ya da zapret) çalışıyor. Kapatıp tekrar dene.".into());
@@ -102,44 +117,66 @@ pub fn run(cfg: &Config, full: bool, log: &dyn Fn(String)) -> Result<Option<Outc
         let total = addrs.len();
         let report = |name: &str, ok: usize| log(format!("{name}: {ok}/{total} {}", if ok == total { "açıldı" } else { "olmadı" }));
 
-        let mut best: Option<Outcome> = None;
-        let ok = check(&addrs, None).await;
-        report("Araçsız (yalnızca DoH)", ok);
-        if ok == total {
-            if !full {
-                return Ok(Some(Outcome { tool: DpiTool::None, level: 1 }));
-            }
-            best = Some(Outcome { tool: DpiTool::None, level: 1 });
-        }
-
-        for (tool, name, port) in [(DpiTool::GoodbyeDpi, "GoodbyeDPI", 0), (DpiTool::ByeDpi, "ByeDPI", TEST_PORT)] {
-            for level in 1..=dpi::LEVELS {
-                let mut child = match dpi::start_tool(tool, level, &cfg.domains, port) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        log(format!("{name}: {e}"));
-                        break;
+        let mut found = Vec::new();
+        'tools: for &tool in tools {
+            let name = tool_name(tool);
+            let (levels, port) = match tool {
+                DpiTool::None => (1, None),
+                DpiTool::GoodbyeDpi => (dpi::LEVELS, Some(0)),
+                DpiTool::ByeDpi | DpiTool::Drover => (dpi::LEVELS, Some(TEST_PORT)),
+                DpiTool::External => continue,
+            };
+            for level in 1..=levels {
+                if cancel.load(Ordering::SeqCst) {
+                    break 'tools;
+                }
+                let ok = match port {
+                    None => check(&addrs, None, cancel).await,
+                    Some(port) => {
+                        let mut child = match dpi::start_tool(tool, level, &cfg.domains, port) {
+                            Ok(c) => c,
+                            Err(e) => {
+                                log(format!("{name}: {e}"));
+                                break;
+                            }
+                        };
+                        tokio::time::sleep(Duration::from_millis(1500)).await;
+                        let ok = if child.try_wait().ok().flatten().is_some() {
+                            log(format!("{name} güç {level}: araç hemen kapandı"));
+                            0
+                        } else {
+                            check(&addrs, (port != 0).then_some(port), cancel).await
+                        };
+                        dpi::stop(&mut child);
+                        ok
                     }
                 };
-                tokio::time::sleep(Duration::from_millis(1500)).await;
-                let ok = if child.try_wait().ok().flatten().is_some() {
-                    log(format!("{name} seviye {level}: araç hemen kapandı"));
-                    0
-                } else {
-                    check(&addrs, (port != 0).then_some(port)).await
-                };
-                dpi::stop(&mut child);
-                report(&format!("{name} seviye {level}"), ok);
+                if cancel.load(Ordering::SeqCst) {
+                    break 'tools; // yarım kalan deneme sayılmaz
+                }
+                report(&if port.is_some() { format!("{name} güç {level}") } else { name.to_string() }, ok);
                 if ok == total {
-                    if !full {
-                        return Ok(Some(Outcome { tool, level }));
-                    }
-                    best.get_or_insert(Outcome { tool, level });
+                    found.push(Outcome { tool, level });
                 }
             }
         }
-        Ok(best)
+        if cancel.load(Ordering::SeqCst) {
+            log("Durduruldu.".into());
+        }
+        Ok(found)
     })
+}
+
+/// Bulunan ayarların okunur özeti, ör. "GoodbyeDPI: güç 2, 3, 5".
+pub fn summary(found: &[Outcome]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for tool in [DpiTool::None, DpiTool::GoodbyeDpi, DpiTool::ByeDpi, DpiTool::Drover] {
+        let levels: Vec<String> = found.iter().filter(|o| o.tool == tool).map(|o| o.level.to_string()).collect();
+        if !levels.is_empty() {
+            parts.push(if tool == DpiTool::None { tool_name(tool).into() } else { format!("{}: güç {}", tool_name(tool), levels.join(", ")) });
+        }
+    }
+    parts.join("; ")
 }
 
 #[cfg(test)]
