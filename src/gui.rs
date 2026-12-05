@@ -34,8 +34,8 @@ pub fn run() -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("SecDoH")
-            .with_inner_size([520.0, 720.0])
-            .with_min_inner_size([460.0, 520.0]),
+            .with_inner_size([880.0, 600.0])
+            .with_min_inner_size([760.0, 500.0]),
         ..Default::default()
     };
     eframe::run_native("SecDoH", options, Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx))))).map_err(|e| e.to_string())
@@ -208,8 +208,10 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
         .inner_margin(16)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).color(INK).size(15.0).strong());
-            ui.add_space(4.0);
+            if !title.is_empty() {
+                ui.label(RichText::new(title).color(INK).size(15.0).strong());
+                ui.add_space(4.0);
+            }
             add(ui);
         });
     ui.add_space(12.0);
@@ -257,118 +259,126 @@ impl eframe::App for App {
             });
 
         egui::CentralPanel::default().frame(egui::Frame::new().fill(CANVAS).inner_margin(16)).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.heading(RichText::new("SecDoH").color(INK));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (text, color) = match self.status {
-                            Some(ServiceState::Running) => ("● Çalışıyor", SUCCESS),
-                            Some(_) => ("● Kurulu, durdu", INK_SUBTLE),
-                            None => ("● Kurulu değil", INK_SUBTLE),
-                        };
-                        ui.label(RichText::new(text).color(color));
-                    });
+            ui.horizontal(|ui| {
+                ui.heading(RichText::new("SecDoH").color(INK));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (text, color) = match self.status {
+                        Some(ServiceState::Running) => ("● Çalışıyor", SUCCESS),
+                        Some(_) => ("● Kurulu, durdu", INK_SUBTLE),
+                        None => ("● Kurulu değil", INK_SUBTLE),
+                    };
+                    ui.label(RichText::new(text).color(color));
                 });
-                hint(ui, "Discord ve seçtiğin sitelerin engelini aşar: DNS sorgularını şifreler, gerekirse DPI aracı çalıştırır.");
-                ui.add_space(8.0);
+            });
+            hint(ui, "Discord ve seçtiğin sitelerin engelini aşar: DNS sorgularını şifreler, gerekirse DPI aracı çalıştırır.");
+            ui.add_space(8.0);
 
-                card(ui, "DPI yöntemi", |ui| {
-                    let current = TOOLS.iter().find(|(t, _)| *t == self.cfg.dpi_tool).map(|(_, n)| *n).unwrap_or("");
-                    egui::ComboBox::from_id_salt("tool").selected_text(current).width(300.0).show_ui(ui, |ui| {
-                        for (t, n) in TOOLS {
-                            ui.selectable_value(&mut self.cfg.dpi_tool, *t, *n);
-                        }
-                    });
-                    match self.cfg.dpi_tool {
-                        DpiTool::GoodbyeDpi | DpiTool::ByeDpi | DpiTool::Drover => {
-                            ui.add_space(4.0);
-                            ui.add(egui::Slider::new(&mut self.cfg.dpi_level, 1..=dpi::LEVELS).text("Güç"));
-                            ui.label(RichText::new(dpi::level_name(self.cfg.dpi_level)).color(INK));
-                            ui.label(RichText::new(dpi::level_args(self.cfg.dpi_tool, self.cfg.dpi_level)).monospace().color(INK_SUBTLE));
-                            if self.cfg.dpi_tool == DpiTool::ByeDpi {
-                                hint(ui, "Discord ve tarayıcılar ProxiFyre ile ByeDPI'den geçirilir. Gerekirse Windows Packet Filter sürücüsü üreticisinden indirilip kurulur.");
+            ui.columns(2, |cols| {
+                egui::ScrollArea::vertical().id_salt("left").show(&mut cols[0], |ui| {
+                    card(ui, "DPI yöntemi", |ui| {
+                        let current = TOOLS.iter().find(|(t, _)| *t == self.cfg.dpi_tool).map(|(_, n)| *n).unwrap_or("");
+                        egui::ComboBox::from_id_salt("tool").selected_text(current).width(300.0).show_ui(ui, |ui| {
+                            for (t, n) in TOOLS {
+                                ui.selectable_value(&mut self.cfg.dpi_tool, *t, *n);
                             }
-                            if self.cfg.dpi_tool == DpiTool::Drover {
-                                hint(ui, "Yalnızca Discord: Discord Drover (version.dll) Discord'u ByeDPI'ye yönlendirir, sürücü gerekmez. Discord güncellenince DLL yeni sürüme kendiliğinden kopyalanır. Kurduktan sonra Discord'u yeniden başlat.");
-                            }
-                        }
-                        DpiTool::External => {
-                            hint(ui, "Bu süreçlerden biri açıkken DNS yönlendirilir:");
-                            ui.text_edit_singleline(&mut self.watch_text);
-                        }
-                        DpiTool::None => hint(ui, "Yalnızca DNS engelini aşar. Sağlayıcın SNI/DPI ile engelliyorsa yetmez."),
-                    }
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        let probing = busy && self.probing.load(Ordering::SeqCst);
-                        if probing {
-                            if ui.add_enabled(!self.cancel.load(Ordering::SeqCst), egui::Button::new("Durdur")).clicked() {
-                                self.cancel.store(true, Ordering::SeqCst);
-                            }
-                        } else if ui.add_enabled(!busy && self.cfg.dpi_tool != DpiTool::External, egui::Button::new("Otomatik bul")).clicked() {
-                            let cfg = self.build_config();
-                            let tool = cfg.dpi_tool;
-                            let (found, probing, cancel) = (self.found.clone(), self.probing.clone(), self.cancel.clone());
-                            probing.store(true, Ordering::SeqCst);
-                            cancel.store(false, Ordering::SeqCst);
-                            self.job(&ctx, move |log| {
-                                let r = (|| {
-                                    log(format!("Servis durduruluyor, {} deneniyor...", probe::tool_name(tool)));
-                                    install::stop()?;
-                                    probe::run(&cfg, &[tool], &cancel, log)
-                                })();
-                                probing.store(false, Ordering::SeqCst);
-                                let list = r?;
-                                let stopped = cancel.load(Ordering::SeqCst);
-                                match list.first() {
-                                    None if stopped => Ok("Çalışan bir güç seviyesi bulunamadan durduruldu.".into()),
-                                    None => Err("Bu yöntem hiçbir güç seviyesinde bütün adresleri açamadı. Başka bir yöntem seç; hiçbiri olmuyorsa sağlayıcın IP engeli uyguluyor olabilir.".into()),
-                                    Some(o) => {
-                                        let msg = if tool == DpiTool::None {
-                                            "Çalıştı: yalnızca DoH yeterli.".to_string()
-                                        } else {
-                                            format!("Çalışanlar: {}. En hafifi (güç {}) seçildi, Kur'a bas.", probe::summary(&list), o.level)
-                                        };
-                                        *found.lock().unwrap() = Some(probe::Outcome { tool: o.tool, level: o.level });
-                                        Ok(msg)
-                                    }
+                        });
+                        match self.cfg.dpi_tool {
+                            DpiTool::GoodbyeDpi | DpiTool::ByeDpi | DpiTool::Drover => {
+                                ui.add_space(4.0);
+                                ui.add(egui::Slider::new(&mut self.cfg.dpi_level, 1..=dpi::LEVELS).text("Güç"));
+                                ui.label(RichText::new(dpi::level_name(self.cfg.dpi_level)).color(INK));
+                                ui.label(RichText::new(dpi::level_args(self.cfg.dpi_tool, self.cfg.dpi_level)).monospace().color(INK_SUBTLE));
+                                if self.cfg.dpi_tool == DpiTool::ByeDpi {
+                                    hint(ui, "Discord ve tarayıcılar ProxiFyre ile ByeDPI'den geçirilir. Gerekirse Windows Packet Filter sürücüsü üreticisinden indirilip kurulur.");
                                 }
-                            });
+                                if self.cfg.dpi_tool == DpiTool::Drover {
+                                    hint(ui, "Yalnızca Discord: Discord Drover (version.dll) Discord'u ByeDPI'ye yönlendirir, sürücü gerekmez. Discord güncellenince DLL yeni sürüme kendiliğinden kopyalanır. Kurduktan sonra Discord'u yeniden başlat.");
+                                }
+                            }
+                            DpiTool::External => {
+                                hint(ui, "Bu süreçlerden biri açıkken DNS yönlendirilir:");
+                                ui.text_edit_singleline(&mut self.watch_text);
+                            }
+                            DpiTool::None => hint(ui, "Yalnızca DNS engelini aşar. Sağlayıcın SNI/DPI ile engelliyorsa yetmez."),
                         }
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            let probing = busy && self.probing.load(Ordering::SeqCst);
+                            if probing {
+                                if ui.add_enabled(!self.cancel.load(Ordering::SeqCst), egui::Button::new("Durdur")).clicked() {
+                                    self.cancel.store(true, Ordering::SeqCst);
+                                }
+                            } else if ui.add_enabled(!busy && self.cfg.dpi_tool != DpiTool::External, egui::Button::new("Otomatik bul")).clicked() {
+                                let cfg = self.build_config();
+                                let tool = cfg.dpi_tool;
+                                let (found, probing, cancel) = (self.found.clone(), self.probing.clone(), self.cancel.clone());
+                                probing.store(true, Ordering::SeqCst);
+                                cancel.store(false, Ordering::SeqCst);
+                                self.job(&ctx, move |log| {
+                                    let r = (|| {
+                                        log(format!("Servis durduruluyor, {} deneniyor...", probe::tool_name(tool)));
+                                        install::stop()?;
+                                        probe::run(&cfg, &[tool], &cancel, log)
+                                    })();
+                                    probing.store(false, Ordering::SeqCst);
+                                    let list = r?;
+                                    let stopped = cancel.load(Ordering::SeqCst);
+                                    match list.first() {
+                                        None if stopped => Ok("Çalışan bir güç seviyesi bulunamadan durduruldu.".into()),
+                                        None => Err("Bu yöntem hiçbir güç seviyesinde bütün adresleri açamadı. Başka bir yöntem seç; hiçbiri olmuyorsa sağlayıcın IP engeli uyguluyor olabilir.".into()),
+                                        Some(o) => {
+                                            let msg = if tool == DpiTool::None {
+                                                "Çalıştı: yalnızca DoH yeterli.".to_string()
+                                            } else {
+                                                format!("Çalışanlar: {}. En hafifi (güç {}) seçildi, Kur'a bas.", probe::summary(&list), o.level)
+                                            };
+                                            *found.lock().unwrap() = Some(probe::Outcome { tool: o.tool, level: o.level });
+                                            Ok(msg)
+                                        }
+                                    }
+                                });
+                            }
+                        });
                         hint(ui, if self.cfg.dpi_tool == DpiTool::External {
                             "Kendi aracınla otomatik bul kullanılamaz."
                         } else {
                             "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
                         });
                     });
-                });
 
-                card(ui, "DNS", |ui| {
-                    ui.label("DoH sunucusu");
-                    let names: Vec<String> = DOH_PRESETS.iter().map(|(n, u)| format!("{n}  {u}")).chain(["Özel adres".into()]).collect();
-                    egui::ComboBox::from_id_salt("doh").selected_text(names[self.doh_choice].clone()).width(300.0).show_ui(ui, |ui| {
-                        for (i, n) in names.iter().enumerate() {
-                            ui.selectable_value(&mut self.doh_choice, i, n);
-                        }
+                    card(ui, "", |ui| {
+                        let open = self.doh_choice != 0 || !self.plain_text.trim().is_empty();
+                        egui::CollapsingHeader::new(RichText::new("DNS ayarları").color(INK).size(15.0).strong()).default_open(open).show(ui, |ui| {
+                            ui.label("DoH sunucusu");
+                            let names: Vec<String> = DOH_PRESETS.iter().map(|(n, u)| format!("{n}  {u}")).chain(["Özel adres".into()]).collect();
+                            egui::ComboBox::from_id_salt("doh").selected_text(names[self.doh_choice].clone()).width(300.0).show_ui(ui, |ui| {
+                                for (i, n) in names.iter().enumerate() {
+                                    ui.selectable_value(&mut self.doh_choice, i, n);
+                                }
+                            });
+                            if self.doh_choice == DOH_PRESETS.len() {
+                                ui.add(egui::TextEdit::singleline(&mut self.custom_doh).hint_text("https://.../dns-query"));
+                            }
+                            ui.label("Diğer siteler için normal DNS");
+                            ui.add(egui::TextEdit::singleline(&mut self.plain_text).hint_text("Otomatik (ağın kendi DNS'i)"));
+                        });
                     });
-                    if self.doh_choice == DOH_PRESETS.len() {
-                        ui.add(egui::TextEdit::singleline(&mut self.custom_doh).hint_text("https://.../dns-query"));
-                    }
-                    ui.label("Diğer siteler için normal DNS");
-                    ui.add(egui::TextEdit::singleline(&mut self.plain_text).hint_text("Otomatik (ağın kendi DNS'i)"));
                 });
 
+                let ui = &mut cols[1];
                 card(ui, "Ek siteler", |ui| {
                     hint(ui, "Discord kendiliğinden ekli. Eklediğin sitelere de DoH ve DPI yöntemi uygulanır.");
                     let mut remove = None;
-                    for (i, d) in self.sites.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("Sil").clicked() {
-                                remove = Some(i);
-                            }
-                            ui.label(RichText::new(d).color(INK));
-                        });
-                    }
+                    egui::ScrollArea::vertical().id_salt("sites").max_height(110.0).show(ui, |ui| {
+                        for (i, d) in self.sites.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                if ui.small_button("Sil").clicked() {
+                                    remove = Some(i);
+                                }
+                                ui.label(RichText::new(d).color(INK));
+                            });
+                        }
+                    });
                     if let Some(i) = remove {
                         self.sites.remove(i);
                         self.save_sites();
@@ -387,20 +397,22 @@ impl eframe::App for App {
                     }
                 });
 
+                // Durum sağ sütunun kalanını doldurur, her zaman görünür.
                 let lines = self.log.lock().unwrap().clone();
-                if !lines.is_empty() || busy {
-                    card(ui, "Durum", |ui| {
-                        egui::ScrollArea::vertical().max_height(140.0).stick_to_bottom(true).show(ui, |ui| {
-                            for l in &lines {
-                                ui.label(RichText::new(l).monospace());
-                            }
-                            if busy {
-                                ui.spinner();
-                            }
-                        });
+                card(ui, "Durum", |ui| {
+                    let h = (ui.available_height() - 4.0).max(80.0);
+                    egui::ScrollArea::vertical().id_salt("log").max_height(h).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+                        if lines.is_empty() && !busy {
+                            hint(ui, "Otomatik bul ve kurulum adımları burada görünür.");
+                        }
+                        for l in &lines {
+                            ui.label(RichText::new(l).monospace());
+                        }
+                        if busy {
+                            ui.spinner();
+                        }
                     });
-                }
-
+                });
             });
         });
     }
