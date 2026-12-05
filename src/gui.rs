@@ -34,8 +34,8 @@ pub fn run() -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("SecDoH")
-            .with_inner_size([880.0, 600.0])
-            .with_min_inner_size([760.0, 500.0]),
+            .with_inner_size([900.0, 640.0])
+            .with_min_inner_size([780.0, 520.0]),
         ..Default::default()
     };
     eframe::run_native("SecDoH", options, Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx))))).map_err(|e| e.to_string())
@@ -285,14 +285,18 @@ impl eframe::App for App {
                         match self.cfg.dpi_tool {
                             DpiTool::GoodbyeDpi | DpiTool::ByeDpi | DpiTool::Drover => {
                                 ui.add_space(4.0);
-                                ui.add(egui::Slider::new(&mut self.cfg.dpi_level, 1..=dpi::LEVELS).text("Güç"));
-                                ui.label(RichText::new(dpi::level_name(self.cfg.dpi_level)).color(INK));
-                                ui.label(RichText::new(dpi::level_args(self.cfg.dpi_tool, self.cfg.dpi_level)).monospace().color(INK_SUBTLE));
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().slider_width = 180.0;
+                                    ui.add(egui::Slider::new(&mut self.cfg.dpi_level, 1..=dpi::LEVELS).text("Güç"));
+                                    // Teknik ayrıntı yer kaplamasın: araç parametreleri üzerine gelince görünür.
+                                    ui.label(RichText::new(dpi::level_name(self.cfg.dpi_level)).color(INK))
+                                        .on_hover_text(RichText::new(dpi::level_args(self.cfg.dpi_tool, self.cfg.dpi_level)).monospace());
+                                });
                                 if self.cfg.dpi_tool == DpiTool::ByeDpi {
                                     hint(ui, "Discord ve tarayıcılar ProxiFyre ile ByeDPI'den geçirilir. Gerekirse Windows Packet Filter sürücüsü üreticisinden indirilip kurulur.");
                                 }
                                 if self.cfg.dpi_tool == DpiTool::Drover {
-                                    hint(ui, "Yalnızca Discord: Discord Drover (version.dll) Discord'u ByeDPI'ye yönlendirir, sürücü gerekmez. Discord güncellenince DLL yeni sürüme kendiliğinden kopyalanır. Kurduktan sonra Discord'u yeniden başlat.");
+                                    hint(ui, "Yalnızca Discord, sürücü gerekmez. Discord güncellenince DLL kendiliğinden yeniden kopyalanır. Kurduktan sonra Discord'u yeniden başlat.");
                                 }
                             }
                             DpiTool::External => {
@@ -302,7 +306,7 @@ impl eframe::App for App {
                             DpiTool::None => hint(ui, "Yalnızca DNS engelini aşar. Sağlayıcın SNI/DPI ile engelliyorsa yetmez."),
                         }
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             let probing = busy && self.probing.load(Ordering::SeqCst);
                             if probing {
                                 if ui.add_enabled(!self.cancel.load(Ordering::SeqCst), egui::Button::new("Durdur")).clicked() {
@@ -338,29 +342,36 @@ impl eframe::App for App {
                                     }
                                 });
                             }
-                        });
-                        hint(ui, if self.cfg.dpi_tool == DpiTool::External {
-                            "Kendi aracınla otomatik bul kullanılamaz."
-                        } else {
-                            "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
+                            hint(ui, if self.cfg.dpi_tool == DpiTool::External {
+                                "Kendi aracınla otomatik bul kullanılamaz."
+                            } else {
+                                "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
+                            });
                         });
                     });
 
                     card(ui, "", |ui| {
                         let open = self.doh_choice != 0 || !self.plain_text.trim().is_empty();
                         egui::CollapsingHeader::new(RichText::new("DNS ayarları").color(INK).size(15.0).strong()).default_open(open).show(ui, |ui| {
-                            ui.label("DoH sunucusu");
-                            let names: Vec<String> = DOH_PRESETS.iter().map(|(n, u)| format!("{n}  {u}")).chain(["Özel adres".into()]).collect();
-                            egui::ComboBox::from_id_salt("doh").selected_text(names[self.doh_choice].clone()).width(300.0).show_ui(ui, |ui| {
-                                for (i, n) in names.iter().enumerate() {
-                                    ui.selectable_value(&mut self.doh_choice, i, n);
+                            // Etiket solda, alan sağda: dikeyde yer kazandırır.
+                            egui::Grid::new("dns").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
+                                ui.label("DoH");
+                                let names: Vec<String> = DOH_PRESETS.iter().map(|(n, u)| format!("{n}  {u}")).chain(["Özel adres".into()]).collect();
+                                egui::ComboBox::from_id_salt("doh").selected_text(names[self.doh_choice].clone()).width(260.0).show_ui(ui, |ui| {
+                                    for (i, n) in names.iter().enumerate() {
+                                        ui.selectable_value(&mut self.doh_choice, i, n);
+                                    }
+                                });
+                                ui.end_row();
+                                if self.doh_choice == DOH_PRESETS.len() {
+                                    ui.label("");
+                                    ui.add(egui::TextEdit::singleline(&mut self.custom_doh).desired_width(260.0).hint_text("https://.../dns-query"));
+                                    ui.end_row();
                                 }
+                                ui.label("Normal DNS").on_hover_text("Discord ve eklediğin siteler dışındaki sorgular için");
+                                ui.add(egui::TextEdit::singleline(&mut self.plain_text).desired_width(260.0).hint_text("Otomatik (ağın kendi DNS'i)"));
+                                ui.end_row();
                             });
-                            if self.doh_choice == DOH_PRESETS.len() {
-                                ui.add(egui::TextEdit::singleline(&mut self.custom_doh).hint_text("https://.../dns-query"));
-                            }
-                            ui.label("Diğer siteler için normal DNS");
-                            ui.add(egui::TextEdit::singleline(&mut self.plain_text).hint_text("Otomatik (ağın kendi DNS'i)"));
                         });
                     });
                 });
