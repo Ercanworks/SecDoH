@@ -35,6 +35,8 @@ pub enum DpiTool {
     ByeDpi,
     /// Gömülü ByeDPI + Discord Drover DLL'i (sürücüsüz, yalnızca Discord).
     Drover,
+    /// Discord DLL'i + exe içindeki WireGuard tüneli (Cloudflare WARP ya da kullanıcının profili).
+    Warp,
     /// Kullanıcının kendi aracı: o açıkken DNS yönlendirilir.
     External,
 }

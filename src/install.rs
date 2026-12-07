@@ -73,16 +73,20 @@ pub fn install(cfg: &Config, log: &dyn Fn(String)) -> Result<(), String> {
     if cfg.dpi_tool != DpiTool::ByeDpi {
         dpi::remove_proxifyre();
     }
-    if cfg.dpi_tool != DpiTool::Drover {
+    if !matches!(cfg.dpi_tool, DpiTool::Drover | DpiTool::Warp) {
         crate::drover::remove();
     }
     config::save(cfg)?;
     if matches!(cfg.dpi_tool, DpiTool::GoodbyeDpi | DpiTool::ByeDpi | DpiTool::Drover) {
         dpi::extract()?;
     }
-    if cfg.dpi_tool == DpiTool::Drover {
+    if matches!(cfg.dpi_tool, DpiTool::Drover | DpiTool::Warp) {
         log("Discord Drover indiriliyor ve doğrulanıyor...".into());
         crate::drover::prepare()?;
+    }
+    if cfg.dpi_tool == DpiTool::Warp && crate::warp::load().is_none() {
+        log("Cloudflare WARP kaydı alınıyor...".into());
+        crate::warp::save(&crate::warp::register()?)?;
     }
     if cfg.dpi_tool == DpiTool::ByeDpi {
         dpi::register_proxifyre()?;

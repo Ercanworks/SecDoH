@@ -1,7 +1,7 @@
 //! Otomatik bulma: seçilen DPI yönteminin bu bilgisayarda hangi güç seviyelerinde çalıştığını dener.
 
 use crate::config::{Config, DpiTool, DISCORD_DOMAINS, DPI_PROCESSES};
-use crate::{dpi, proxy, sysdns};
+use crate::{dpi, proxy, sysdns, warp};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -17,7 +17,7 @@ fn targets(cfg: &Config) -> Vec<String> {
 }
 
 /// DNS yanıtındaki ilk A kaydını döndürür.
-fn first_a(r: &[u8]) -> Option<Ipv4Addr> {
+pub(crate) fn first_a(r: &[u8]) -> Option<Ipv4Addr> {
     fn skip_name(r: &[u8], mut i: usize) -> Option<usize> {
         loop {
             let l = *r.get(i)? as usize;
@@ -86,6 +86,7 @@ pub fn tool_name(tool: DpiTool) -> &'static str {
         DpiTool::ByeDpi => "ByeDPI + ProxiFyre",
         DpiTool::Drover => "ByeDPI + Discord DLL",
         DpiTool::None => "Yalnızca DoH",
+        DpiTool::Warp => "WireGuard tüneli + Discord DLL",
         DpiTool::External => "Kendi aracım",
     }
 }
@@ -124,6 +125,7 @@ pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(St
                 DpiTool::None => (1, None),
                 DpiTool::GoodbyeDpi => (dpi::LEVELS, Some(0)),
                 DpiTool::ByeDpi | DpiTool::Drover => (dpi::LEVELS, Some(TEST_PORT)),
+                DpiTool::Warp => (1, Some(TEST_PORT)),
                 DpiTool::External => continue,
             };
             for level in 1..=levels {
@@ -132,6 +134,13 @@ pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(St
                 }
                 let ok = match port {
                     None => check(&addrs, None, cancel).await,
+                    Some(port) if tool == DpiTool::Warp => match warp_probe(cfg, &addrs, port, cancel, log).await {
+                        Ok(ok) => ok,
+                        Err(e) => {
+                            log(format!("{name}: {e}"));
+                            break;
+                        }
+                    },
                     Some(port) => {
                         let mut child = match dpi::start_tool(tool, level, &cfg.domains, port) {
                             Ok(c) => c,
@@ -154,7 +163,7 @@ pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(St
                 if cancel.load(Ordering::SeqCst) {
                     break 'tools; // yarım kalan deneme sayılmaz
                 }
-                report(&if port.is_some() { format!("{name} güç {level}") } else { name.to_string() }, ok);
+                report(&if levels > 1 { format!("{name} güç {level}") } else { name.to_string() }, ok);
                 if ok == total {
                     found.push(Outcome { tool, level });
                 }
@@ -167,13 +176,28 @@ pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(St
     })
 }
 
+/// WireGuard tünelini geçici olarak açıp adresleri onun üzerinden dener. Profil yoksa WARP kaydı alınır.
+async fn warp_probe(cfg: &Config, addrs: &[(String, IpAddr)], port: u16, cancel: &AtomicBool, log: &dyn Fn(String)) -> Result<usize, String> {
+    let profile = match warp::load() {
+        Some(p) => p,
+        None => {
+            log("Cloudflare WARP kaydı alınıyor...".into());
+            let p = warp::register_async().await?;
+            warp::save(&p)?;
+            p
+        }
+    };
+    let _tunnel = warp::start(profile, port, std::sync::Arc::new(proxy::Resolver::new(cfg)?)).await?;
+    Ok(check(addrs, Some(port), cancel).await)
+}
+
 /// Bulunan ayarların okunur özeti, ör. "GoodbyeDPI: güç 2, 3, 5".
 pub fn summary(found: &[Outcome]) -> String {
     let mut parts: Vec<String> = Vec::new();
-    for tool in [DpiTool::None, DpiTool::GoodbyeDpi, DpiTool::ByeDpi, DpiTool::Drover] {
+    for tool in [DpiTool::None, DpiTool::GoodbyeDpi, DpiTool::ByeDpi, DpiTool::Drover, DpiTool::Warp] {
         let levels: Vec<String> = found.iter().filter(|o| o.tool == tool).map(|o| o.level.to_string()).collect();
         if !levels.is_empty() {
-            parts.push(if tool == DpiTool::None { tool_name(tool).into() } else { format!("{}: güç {}", tool_name(tool), levels.join(", ")) });
+            parts.push(if matches!(tool, DpiTool::None | DpiTool::Warp) { tool_name(tool).into() } else { format!("{}: güç {}", tool_name(tool), levels.join(", ")) });
         }
     }
     parts.join("; ")

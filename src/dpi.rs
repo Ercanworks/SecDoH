@@ -40,6 +40,7 @@ const FILES: &[(&str, &[u8])] = vendor![
     "licenses/LICENSE-nlog.txt",
     "licenses/LICENSE-newtonsoft-json.txt",
     "licenses/LICENSE-topshelf.txt",
+    "licenses/LICENSE-boringtun.txt",
 ];
 
 /// Gömülü araçlar korumalı Program Files altına çıkarılır: SYSTEM olarak çalışan bu dosyalar

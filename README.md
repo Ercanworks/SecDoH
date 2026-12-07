@@ -26,6 +26,7 @@ haline döner, kurulan her şey silinir.
 | GoodbyeDPI (önerilen) | Paket bölme ve sahte paketlerle SNI engelini aşar | Listedeki alan adları, bütün programlar |
 | ByeDPI + ProxiFyre | Discord ve tarayıcıları yerel ByeDPI vekiline yönlendirir (Windows Packet Filter sürücüsü gerekir, gerekirse indirilir) | Discord ve tarayıcılar |
 | ByeDPI + Discord DLL (sürücüsüz) | Discord Drover ile Discord'u ByeDPI'ye yönlendirir; Discord güncellenince DLL yeni sürüme kendiliğinden kopyalanır | Yalnızca Discord |
+| WireGuard tüneli + Discord DLL (WARP) | Discord'u exe'nin içinde çalışan WireGuard tüneline sokar: ücretsiz Cloudflare WARP (hesapsız) ya da kendi profilin (ProtonVPN, Mullvad .conf). Sürücü yok, diğer trafik tünele girmez; IP engelinde de çalışır | Yalnızca Discord (sesli sohbet tünele girmez) |
 | Yok, yalnızca DoH | Yalnızca DNS engelini aşar | Listedeki alan adları |
 | Kendi aracım | Kendi açtığın GoodbyeDPI/ByeDPI/zapret açıkken DNS'i devreye alır | Listedeki alan adları |
 
@@ -40,6 +41,10 @@ değiştirir. Daha güçlü ayar bazı siteleri bozabilir; **Otomatik bul** çal
   (yalnızca DoH sunucusunun kendi adı normal DNS'e gider). DPI yöntemi yine listedeki sitelere uygulanır.
 - Yalnızca internete çıkan ağ bağdaştırıcılarının DNS'i vekile çevrilir; özgün ayar kaydedilir ve
   servis durunca, çökünce ya da kaldırılınca geri yüklenir.
+- WireGuard yönteminde profil exe'nin yanındaki `wireguard.json` dosyasında durur (özel anahtar içerir,
+  kimseyle paylaşma). Profil yoksa **Kur** ücretsiz bir Cloudflare WARP kaydı alır; bu, Cloudflare'in
+  WARP kullanım koşullarını kabul etmek demektir. Kendi `.conf` dosyanı butonla ya da pencereye
+  sürükleyerek yükleyebilirsin.
 - Servis çökerse Windows onu birkaç saniyede yeniden başlatır; DPI araçları servisle birlikte kapanır.
 - Ayar, günlük ve durum dosyaları exe'nin yanında tutulur (taşınabilir).
 

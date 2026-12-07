@@ -6,6 +6,7 @@ mod drover;
 mod gui;
 mod install;
 mod probe;
+mod warp;
 mod proxy;
 mod service;
 mod sysdns;

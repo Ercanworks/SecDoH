@@ -60,7 +60,8 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     // Discord güncellenince yeni app-x.y.z klasörünü açar açmaz yeni sürümü başlatır; DLL'in ondan
     // önce yerinde olması için klasörler ayrı bir iş parçacığında her saniye denetlenir.
     let drover_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let drover_thread = (cfg.dpi_tool == DpiTool::Drover).then(|| {
+    let dll = matches!(cfg.dpi_tool, DpiTool::Drover | DpiTool::Warp);
+    let drover_thread = dll.then(|| {
         let stop = drover_stop.clone();
         std::thread::spawn(move || {
             let (mut warned, mut known) = (std::collections::HashSet::new(), std::collections::HashMap::new());
@@ -73,6 +74,24 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     if embedded {
         dpi::extract()?;
     }
+    // WireGuard yönteminde DLL'in bağlandığı SOCKS5 vekili bu süreçteki tüneldir.
+    let _tunnel = if cfg.dpi_tool == DpiTool::Warp {
+        match crate::warp::load() {
+            Some(p) => match crate::warp::start(p, dpi::SOCKS_PORT, resolver.clone()).await {
+                Ok(t) => Some(t),
+                Err(e) => {
+                    config::log(&format!("WireGuard tüneli başlatılamadı: {e}"));
+                    None
+                }
+            },
+            None => {
+                config::log("WireGuard profili yok: Kur / Güncelle ile WARP kaydı al ya da profil yükle");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let mut child: Option<Child> = None;
     let auto_plain = cfg.plain_dns.is_empty();
 
@@ -111,7 +130,7 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
         let _ = t.join();
     }
     // Vekil kapanınca DLL kalırsa Discord ölü vekile bağlanmaya çalışıp açılamaz.
-    if cfg.dpi_tool == DpiTool::Drover && !SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst) && crate::drover::remove() {
+    if dll && !SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst) && crate::drover::remove() {
         config::log("Discord açık: DLL devre dışı bırakıldı, Discord'u yeniden başlatınca vekilsiz çalışır");
     }
     sysdns::restore(&mut state);

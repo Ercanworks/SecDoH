@@ -1,7 +1,7 @@
 ﻿//! Kurulum ve ayar penceresi (egui).
 
 use crate::config::{self, Config, DpiTool, DISCORD_DOMAINS, DOH_PRESETS};
-use crate::{dpi, install, probe, sysdns};
+use crate::{dpi, install, probe, sysdns, warp};
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +27,7 @@ const TOOLS: &[(DpiTool, &str)] = &[
     (DpiTool::ByeDpi, "ByeDPI + ProxiFyre"),
     (DpiTool::Drover, "ByeDPI + Discord DLL (sürücüsüz)"),
     (DpiTool::None, "Yok, yalnızca DoH"),
+    (DpiTool::Warp, "WireGuard tüneli + Discord DLL (WARP)"),
     (DpiTool::External, "Kendi aracım (açıkken devreye gir)"),
 ];
 
@@ -66,6 +67,8 @@ struct App {
     status_at: Instant,
     /// Üst sıradaki iki kartın ortak yüksekliği (bir önceki karedeki en uzun içerik)
     row_h: f32,
+    /// Kayıtlı WireGuard profilinin adı (yoksa kurulumda WARP alınır)
+    wg_name: Option<String>,
 }
 
 impl App {
@@ -93,6 +96,7 @@ impl App {
             status: install::status(),
             status_at: Instant::now(),
             row_h: 0.0,
+            wg_name: warp::load().map(|p| p.name),
         }
     }
 
@@ -117,6 +121,21 @@ impl App {
         }
         self.new_site.clear();
         self.save_sites();
+    }
+
+    /// WireGuard .conf dosyasını okuyup profil olarak kaydeder.
+    fn import_profile(&mut self, path: &std::path::Path) {
+        let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "WireGuard".into());
+        let r = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| warp::parse_conf(&name, &t)).and_then(|p| warp::save(&p));
+        let msg = match r {
+            Ok(()) => {
+                self.wg_name = Some(name.clone());
+                self.cfg.dpi_tool = DpiTool::Warp;
+                format!("Profil yüklendi: {name}. Uygulamak için Kur / Güncelle'ye bas.")
+            }
+            Err(e) => format!("Profil yüklenemedi: {e}"),
+        };
+        self.log.lock().unwrap().push(msg);
     }
 
     /// Yalnızca site listesini ayar dosyasına yazar (diğer ayarlar dosyadaki gibi kalır).
@@ -235,9 +254,16 @@ impl eframe::App for App {
         let busy = self.busy.load(Ordering::SeqCst);
         if self.status_at.elapsed() > Duration::from_secs(2) {
             self.status = install::status();
+            self.wg_name = warp::load().map(|p| p.name);
             self.status_at = Instant::now();
         }
         ctx.request_repaint_after(Duration::from_secs(2));
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        for f in dropped.iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("conf"))) {
+            if !busy {
+                self.import_profile(f);
+            }
+        }
         if let Some(o) = self.found.lock().unwrap().take() {
             self.cfg.dpi_tool = o.tool;
             self.cfg.dpi_level = o.level;
@@ -311,6 +337,29 @@ impl eframe::App for App {
                                 ui.text_edit_singleline(&mut self.watch_text);
                             }
                             DpiTool::None => hint(ui, "Yalnızca DNS engelini aşar. Sağlayıcın SNI/DPI ile engelliyorsa yetmez."),
+                            DpiTool::Warp => {
+                                let text = match self.wg_name.as_deref() {
+                                    Some(warp::WARP_NAME) => "Profil: Cloudflare WARP (hesapsız)".to_string(),
+                                    Some(n) => format!("Profil: {n} (WireGuard)"),
+                                    None => "Profil yok: Kur'a basınca ücretsiz WARP kaydı alınır".to_string(),
+                                };
+                                ui.label(RichText::new(text).color(INK)).on_hover_text("Sesli sohbet tünele girmez, Discord DLL'inin UDP hilesiyle doğrudan gider.");
+                                ui.horizontal(|ui| {
+                                    if ui.add_enabled(!busy, egui::Button::new("WireGuard profili yükle")).on_hover_text(".conf dosyası (ProtonVPN, Mullvad...). Dosyayı pencereye sürükleyip de bırakabilirsin.").clicked()
+                                        && let Some(f) = rfd::FileDialog::new().add_filter("WireGuard", &["conf"]).pick_file()
+                                    {
+                                        self.import_profile(&f);
+                                    }
+                                    if self.wg_name.as_deref().is_some_and(|n| n != warp::WARP_NAME)
+                                        && ui.add_enabled(!busy, egui::Button::new("WARP'a dön")).clicked()
+                                    {
+                                        let _ = std::fs::remove_file(warp::profile_path());
+                                        self.wg_name = None;
+                                        self.log.lock().unwrap().push("Profil silindi. Kur / Güncelle'ye basınca ücretsiz WARP kaydı alınır.".into());
+                                    }
+                                });
+                                hint(ui, "Yalnızca Discord şifreli WireGuard tüneliyle gider; sürücü gerekmez, IP engelinde de çalışır. WARP kaydı Cloudflare WARP koşullarının kabulü demektir.");
+                            }
                         }
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
@@ -340,6 +389,8 @@ impl eframe::App for App {
                                         Some(o) => {
                                             let msg = if tool == DpiTool::None {
                                                 "Çalıştı: yalnızca DoH yeterli.".to_string()
+                                            } else if tool == DpiTool::Warp {
+                                                "Çalıştı: Discord tünel üzerinden açılıyor. Kur'a bas.".to_string()
                                             } else {
                                                 format!("Çalışanlar: {}. En hafifi (güç {}) seçildi, Kur'a bas.", probe::summary(&list), o.level)
                                             };
@@ -352,7 +403,11 @@ impl eframe::App for App {
                             hint(ui, if self.cfg.dpi_tool == DpiTool::External {
                                 "Kendi aracınla otomatik bul kullanılamaz."
                             } else {
-                                "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
+                                if self.cfg.dpi_tool == DpiTool::Warp {
+                                    "Tünel üzerinden Discord'a ulaşılıyor mu dener."
+                                } else {
+                                    "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
+                                }
                             });
                         });
                         nat_l = ui.min_rect().height();

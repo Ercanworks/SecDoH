@@ -2,3 +2,5 @@
 *.log
 config.toml
 state.toml
+# WireGuard özel anahtarı içerir
+wireguard.json

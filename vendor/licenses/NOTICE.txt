@@ -14,6 +14,11 @@ ProxiFyre             2.9.0      AGPL-3.0       https://github.com/wiresock/prox
 ProxiFyre AGPL-3.0 lisanslıdır; SecDoH onu değiştirmeden, ayrı bir program olarak
 çalıştırır. Kullanılan sürümün tam kaynak kodu yukarıdaki adrestedir.
 
+SecDoH'un içine derlenen kütüphanelerden lisans bildirimi isteyenler:
+  boringtun 0.6 (WireGuard)    BSD-3-Clause   https://github.com/cloudflare/boringtun
+                               Copyright (c) 2019 Cloudflare, Inc.
+  smoltcp 0.12 (TCP/IP yığını) 0BSD           https://github.com/smoltcp-rs/smoltcp
+
 SecDoH ile DAĞITILMAYAN, gerektiğinde kurulum sırasında üreticisinin kendi sayfasından
 indirilip SHA256 ile doğrulanan bileşenler (üreticilerinin kendi koşulları geçerlidir):
   Windows Packet Filter 3.6.2   https://github.com/wiresock/ndisapi
