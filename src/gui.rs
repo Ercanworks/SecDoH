@@ -102,6 +102,8 @@ struct App {
     /// Otomatik kurulumun iş parçacığından gelen öneri ve ekranda onay bekleyen öneri
     proposal: Arc<Mutex<Option<Proposal>>>,
     pending: Option<Proposal>,
+    /// Kuruluyken Otomatik kurulum'a basıldı: kurulu yöntem, soru penceresi için
+    ask_installed: Option<DpiTool>,
 }
 
 /// Otomatik kurulumun bulduğu, onay bekleyen ayar.
@@ -110,6 +112,17 @@ struct Proposal {
     level: u8,
     /// false: hiçbir yöntem çalışmadı, tünel denenmeden öneriliyor
     tested: bool,
+    /// "Başka yöntem dene"de atlanacaklar: önerilen ve ondan önce denenip çalışmayanlar
+    skip: Vec<DpiTool>,
+    /// Denenecek başka yöntem kaldı mı
+    more: bool,
+}
+
+/// Onay penceresinde basılan düğme
+enum Pick {
+    Install,
+    Other,
+    Cancel,
 }
 
 /// Bir yöntemin arayüzdeki iki seçimle karşılığı: (Programlar, Engel aşma).
@@ -154,6 +167,7 @@ impl App {
             last_pf: false,
             proposal: Arc::default(),
             pending: None,
+            ask_installed: None,
         }
         .with_last_sel()
     }
@@ -239,8 +253,8 @@ impl App {
         self.job(ctx, move |log| install::install(&cfg, log).map(|_| "Tamam. Discord'u yeniden başlat.".into()));
     }
 
-    /// En hafiften ağıra yöntemleri dener; ilk çalışanı onaya sunar.
-    fn auto_job(&self, ctx: &egui::Context) {
+    /// En hafiften ağıra yöntemleri dener (skip'tekiler hariç); ilk çalışanı onaya sunar.
+    fn auto_job(&self, ctx: &egui::Context, skip: Vec<DpiTool>) {
         let cfg = self.build_config();
         // Uygulama eklenmişse onlar da yönlendirilsin diye ProxiFyre seçilir.
         let pf = !cfg.apps.is_empty();
@@ -250,6 +264,7 @@ impl App {
         if warp::load().is_some() {
             tools.push(tunnel);
         }
+        tools.retain(|t| !skip.contains(t));
         let (proposal, probing, cancel) = (self.proposal.clone(), self.probing.clone(), self.cancel.clone());
         let installed = self.status.is_some();
         probing.store(true, Ordering::SeqCst);
@@ -265,9 +280,20 @@ impl App {
             if cancel.load(Ordering::SeqCst) {
                 return Ok(if installed { "Durduruldu, ayarlar değiştirilmedi. Servis test için durduruldu; eski ayarla açmak için Kur / Güncelle'ye bas." } else { "Durduruldu, ayarlar değiştirilmedi." }.into());
             }
+            let mut skip = skip;
             let p = match list.first() {
-                Some(o) => Proposal { tool: o.tool, level: o.level, tested: true },
-                None => Proposal { tool: tunnel, level: cfg.dpi_level, tested: false },
+                Some(o) => {
+                    let i = tools.iter().position(|t| *t == o.tool).unwrap_or(0);
+                    skip.extend_from_slice(&tools[..=i]);
+                    // Sonrasında denenmemiş yöntem ya da denenmeden önerilebilecek tünel kaldıysa
+                    let more = i + 1 < tools.len() || !skip.contains(&tunnel);
+                    Proposal { tool: o.tool, level: o.level, tested: true, skip, more }
+                }
+                // Tünel denenmediyse (profil yok) denenmeden önerilir; denenip çalışmadıysa önerilmez.
+                None if !skip.contains(&tunnel) && !tools.contains(&tunnel) => Proposal { tool: tunnel, level: cfg.dpi_level, tested: false, skip, more: false },
+                None => {
+                    return Ok(if installed { "Çalışan yöntem bulunamadı, ayarlar değiştirilmedi. Servis test için durduruldu; eski ayarla açmak için Kur / Güncelle'ye bas." } else { "Çalışan yöntem bulunamadı, ayarlar değiştirilmedi." }.into());
+                }
             };
             let msg = if p.tested { format!("Çalışan ayar bulundu: {}. Onayını bekliyor.", probe::tool_name(p.tool)) } else { "Denenen yöntemlerin hiçbiri çalışmadı. Onayını bekliyor.".into() };
             *proposal.lock().unwrap() = Some(p);
@@ -281,7 +307,7 @@ impl App {
             self.pending = self.proposal.lock().unwrap().take();
         }
         let Some(p) = &self.pending else { return };
-        let (tool, level, tested) = (p.tool, p.level, p.tested);
+        let (tool, level, tested, more, first) = (p.tool, p.level, p.tested, p.more, p.skip.is_empty());
         let (prog, how) = describe(tool);
         let mut choice = None;
         let r = egui::Modal::new(egui::Id::unique("auto_confirm")).frame(egui::Frame::new().fill(SURFACE2).stroke(Stroke::new(1.0, HAIRLINE_STRONG)).inner_margin(20)).show(ctx, |ui| {
@@ -291,7 +317,7 @@ impl App {
             if tested {
                 ui.label(RichText::new(if tool == DpiTool::None { "Bu bağlantıda DPI yöntemi gerekmiyor, yalnızca DoH yetiyor:" } else { "Bu bağlantıda çalışan en hafif ayar:" }).color(INK_MUTED));
             } else {
-                ui.label(RichText::new("DoH, ByeDPI ve GoodbyeDPI bu bağlantıda Discord'u açamadı. Sağlayıcın büyük ihtimalle IP engeli uyguluyor. Önerilen ayar:").color(INK_MUTED));
+                ui.label(RichText::new(if first { "DoH, ByeDPI ve GoodbyeDPI bu bağlantıda Discord'u açamadı. Sağlayıcın büyük ihtimalle IP engeli uyguluyor. Önerilen ayar:" } else { "Kalan yöntemler bu bağlantıda Discord'u açamadı. Geriye tünel kalıyor:" }).color(INK_MUTED));
             }
             ui.add_space(6.0);
             egui::Grid::new("auto_grid").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
@@ -336,18 +362,25 @@ impl App {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 if primary_button(ui, "Kur", true) {
-                    choice = Some(true);
+                    choice = Some(Pick::Install);
+                }
+                if more && ui.button("Başka yöntem dene").on_hover_text("Bu ayarı atlayıp sıradaki yöntemleri dener.").clicked() {
+                    choice = Some(Pick::Other);
                 }
                 if ui.button("Vazgeç").clicked() {
-                    choice = Some(false);
+                    choice = Some(Pick::Cancel);
                 }
             });
         });
         if choice.is_none() && r.should_close() {
-            choice = Some(false);
+            choice = Some(Pick::Cancel);
         }
         match choice {
-            Some(true) => {
+            Some(Pick::Other) => {
+                let skip = self.pending.take().map(|p| p.skip).unwrap_or_default();
+                self.auto_job(ctx, skip);
+            }
+            Some(Pick::Install) => {
                 self.pending = None;
                 self.cfg.dpi_tool = tool;
                 self.cfg.dpi_level = level;
@@ -359,12 +392,47 @@ impl App {
                 }
                 self.install_job(ctx);
             }
-            Some(false) => {
+            Some(Pick::Cancel) => {
                 self.pending = None;
                 let msg = if self.status.is_some() { "Vazgeçildi, ayarlar değiştirilmedi. Servis test için durduruldu; eski ayarla açmak için Kur / Güncelle'ye bas." } else { "Vazgeçildi, ayarlar değiştirilmedi." };
                 self.log.lock().unwrap().push(msg.into());
             }
             None => {}
+        }
+    }
+
+    /// Zaten kuruluyken Otomatik kurulum'a basıldı: kurulu yöntemi atlayıp başkasını mı arasın?
+    fn installed_dialog(&mut self, ctx: &egui::Context) {
+        let Some(cur) = self.ask_installed else { return };
+        let (prog, how) = describe(cur);
+        let mut choice = None;
+        let r = egui::Modal::new(egui::Id::unique("auto_installed")).frame(egui::Frame::new().fill(SURFACE2).stroke(Stroke::new(1.0, HAIRLINE_STRONG)).inner_margin(20)).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new("Otomatik kurulum").color(INK).size(16.0));
+            ui.add_space(6.0);
+            ui.label(RichText::new("SecDoH zaten kurulu. Kurulu ayar:").color(INK_MUTED));
+            ui.label(RichText::new(if cur == DpiTool::None { "Yalnızca DoH".to_string() } else { format!("{prog}, {how}") }).color(INK).strong());
+            ui.add_space(6.0);
+            ui.label(RichText::new("Bu ayarla Discord açılmıyorsa Başka yöntem bul'a bas: kurulu yöntemi atlayıp diğerlerini dener.").color(INK_MUTED));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Başka yöntem bul", true) {
+                    choice = Some(vec![cur]);
+                }
+                if ui.button("Hepsini dene").on_hover_text("Kurulu yöntem dahil hepsini en hafifinden başlayarak dener.").clicked() {
+                    choice = Some(Vec::new());
+                }
+                if ui.button("Vazgeç").clicked() {
+                    self.ask_installed = None;
+                }
+            });
+        });
+        if r.should_close() {
+            self.ask_installed = None;
+        }
+        if let Some(skip) = choice {
+            self.ask_installed = None;
+            self.auto_job(ctx, skip);
         }
     }
 
@@ -429,7 +497,9 @@ fn style(ctx: &egui::Context) {
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, INK_MUTED);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, INK);
     v.widgets.active.fg_stroke = Stroke::new(1.0, INK);
-    ctx.set_visuals(v);
+    // Windows açık temadayken egui açık temaya geçip koyu renklerle karışmasın: hep koyu.
+    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.set_visuals_of(egui::Theme::Dark, v);
     ctx.global_style_mut(|s| {
         use egui::{FontId, TextStyle};
         s.text_styles.insert(TextStyle::Body, FontId::proportional(14.0));
@@ -537,6 +607,7 @@ impl eframe::App for App {
         }
 
         self.confirm_dialog(&ctx);
+        self.installed_dialog(&ctx);
 
         // Ana butonlar her zaman görünsün diye alta sabit.
         egui::Panel::bottom("actions")
@@ -563,7 +634,11 @@ impl eframe::App for App {
                             self.cancel.store(true, Ordering::SeqCst);
                         }
                     } else if ui.add_enabled(!busy, primary("Otomatik kurulum").min_size(egui::vec2(150.0, 32.0))).on_hover_text(HELP_AUTO).clicked() {
-                        self.auto_job(&ctx);
+                        if self.status.is_some() {
+                            self.ask_installed = Some(config::load().map(|c| c.dpi_tool).unwrap_or(self.cfg.dpi_tool));
+                        } else {
+                            self.auto_job(&ctx, Vec::new());
+                        }
                     }
                     ui.add_space(12.0);
                     let (text, color) = match self.status {
