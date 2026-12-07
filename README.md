@@ -21,12 +21,17 @@ haline döner, kurulan her şey silinir.
 
 ## Yöntemler
 
+Arayüzde **Seçici** kipte iki seçim yapılır: **Programlar** (yalnızca Discord: DLL, ya da Discord +
+tarayıcılar + eklediğin uygulamalar: ProxiFyre) ve **Engel aşma** (ByeDPI ya da WireGuard tüneli).
+Dört birleşimin hepsi kullanılabilir; ProxiFyre seçiliyken istenirse GoodbyeDPI de yanında çalışır.
+
 | Yöntem | Ne yapar | Kapsam |
 |---|---|---|
 | ByeDPI + Discord DLL (önerilen, sürücüsüz) | Discord Drover ile Discord'u ByeDPI'ye yönlendirir; Discord güncellenince DLL yeni sürüme kendiliğinden kopyalanır | Yalnızca Discord |
 | GoodbyeDPI | Paket bölme ve sahte paketlerle SNI engelini aşar | Listedeki alan adları, bütün programlar |
 | ByeDPI + ProxiFyre | Discord'u, tarayıcıları ve "Uygulamalar" listesine eklediğin programları (exe adıyla) yerel ByeDPI vekiline yönlendirir (Windows Packet Filter sürücüsü gerekir, gerekirse indirilir) | Discord, tarayıcılar ve eklediğin uygulamalar |
 | WireGuard tüneli + Discord DLL (WARP) | Discord'u exe'nin içinde çalışan WireGuard tüneline sokar: ücretsiz Cloudflare WARP (hesapsız) ya da kendi profilin (ProtonVPN, Mullvad .conf). Sürücü yok, diğer trafik tünele girmez; IP engelinde de çalışır | Yalnızca Discord (sesli sohbet tünele girmez) |
+| WireGuard tüneli + ProxiFyre | Discord'u, tarayıcıları ve eklediğin uygulamaları WireGuard tüneline sokar (Windows Packet Filter sürücüsü gerekir). Tünel yalnızca TCP taşır | Discord, tarayıcılar ve eklediğin uygulamalar (UDP doğrudan gider) |
 | Yok, yalnızca DoH | Yalnızca DNS engelini aşar | Listedeki alan adları |
 | Kendi aracım | Kendi açtığın GoodbyeDPI/ByeDPI/zapret açıkken DNS'i devreye alır | Listedeki alan adları |
 

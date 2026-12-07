@@ -17,7 +17,23 @@ pub const SERVICE_NAME: &str = "SecDoH";
 static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// DPI aracını (ve ByeDPI için ProxiFyre servisini) çalışır durumda tutar.
-fn ensure_dpi(cfg: &Config, child: &mut Option<Child>) {
+fn ensure_dpi(cfg: &Config, child: &mut Option<Child>, goodbye: &mut Option<Child>) {
+    if cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() {
+        ensure_tool(cfg, cfg.dpi_tool, child);
+    }
+    if cfg.goodbye_combo() {
+        ensure_tool(cfg, DpiTool::GoodbyeDpi, goodbye);
+    }
+    if cfg.dpi_tool.uses_proxifyre() && !dpi::proxifyre_running() {
+        match dpi::start_proxifyre() {
+            Ok(()) => config::log("ProxiFyre başlatıldı"),
+            Err(e) => config::log(&format!("ProxiFyre: {e}")),
+        }
+    }
+}
+
+/// Gömülü bir aracı (GoodbyeDPI ya da ByeDPI) çalışır durumda tutar; kapanmışsa yeniden başlatır.
+fn ensure_tool(cfg: &Config, tool: DpiTool, child: &mut Option<Child>) {
     let alive = child.as_mut().is_some_and(|c| c.try_wait().ok().flatten().is_none());
     if !alive {
         if let Some(c) = child.as_mut() {
@@ -25,18 +41,12 @@ fn ensure_dpi(cfg: &Config, child: &mut Option<Child>) {
             dpi::stop(c);
         }
         *child = None;
-        match dpi::start_tool(cfg.dpi_tool, cfg.dpi_level, &cfg.domains, dpi::SOCKS_PORT) {
+        match dpi::start_tool(tool, cfg.dpi_level, &cfg.domains, dpi::SOCKS_PORT) {
             Ok(c) => {
                 *child = Some(c);
-                config::log(&format!("{:?} başlatıldı, seviye {}", cfg.dpi_tool, cfg.dpi_level));
+                config::log(&format!("{tool:?} başlatıldı, seviye {}", cfg.dpi_level));
             }
             Err(e) => config::log(&format!("DPI aracı başlatılamadı: {e}")),
-        }
-    }
-    if cfg.dpi_tool == DpiTool::ByeDpi && !dpi::proxifyre_running() {
-        match dpi::start_proxifyre() {
-            Ok(()) => config::log("ProxiFyre başlatıldı"),
-            Err(e) => config::log(&format!("ProxiFyre: {e}")),
         }
     }
 }
@@ -56,11 +66,19 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     proxy::serve(resolver.clone(), &addrs).await.map_err(|e| format!("53. port dinlenemedi (başka bir DNS aracı açık olabilir): {e}"))?;
     config::log(&format!("Vekil çalışıyor, DPI aracı: {:?}", cfg.dpi_tool));
 
-    let embedded = matches!(cfg.dpi_tool, DpiTool::GoodbyeDpi | DpiTool::ByeDpi | DpiTool::Drover);
+    // Tünelli yöntemlerde DLL'in/ProxiFyre'ın bağlandığı SOCKS5 vekili bu süreçteki tüneldir.
+    // Açılamazsa ölü vekile yönlendirme yapılmasın: servis hatayla durur, sebep günlüğe yazılır.
+    let _tunnel = if cfg.dpi_tool.uses_tunnel() {
+        let p = crate::warp::load().ok_or("WireGuard profili yok: Kur / Güncelle ile WARP kaydı al ya da profil yükle")?;
+        Some(crate::warp::start(p, dpi::SOCKS_PORT, resolver.clone()).await.map_err(|e| format!("WireGuard tüneli başlatılamadı: {e}"))?)
+    } else {
+        None
+    };
+    let embedded = cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() || cfg.goodbye_combo();
     // Discord güncellenince yeni app-x.y.z klasörünü açar açmaz yeni sürümü başlatır; DLL'in ondan
     // önce yerinde olması için klasörler ayrı bir iş parçacığında her saniye denetlenir.
     let drover_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let dll = matches!(cfg.dpi_tool, DpiTool::Drover | DpiTool::Warp);
+    let dll = cfg.dpi_tool.uses_dll();
     let drover_thread = dll.then(|| {
         let stop = drover_stop.clone();
         std::thread::spawn(move || {
@@ -74,31 +92,11 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     if embedded {
         dpi::extract()?;
     }
-    // WireGuard yönteminde DLL'in bağlandığı SOCKS5 vekili bu süreçteki tüneldir.
-    let _tunnel = if cfg.dpi_tool == DpiTool::Warp {
-        match crate::warp::load() {
-            Some(p) => match crate::warp::start(p, dpi::SOCKS_PORT, resolver.clone()).await {
-                Ok(t) => Some(t),
-                Err(e) => {
-                    config::log(&format!("WireGuard tüneli başlatılamadı: {e}"));
-                    None
-                }
-            },
-            None => {
-                config::log("WireGuard profili yok: Kur / Güncelle ile WARP kaydı al ya da profil yükle");
-                None
-            }
-        }
-    } else {
-        None
-    };
-    let mut child: Option<Child> = None;
+    let (mut child, mut goodbye): (Option<Child>, Option<Child>) = (None, None);
     let auto_plain = cfg.plain_dns.is_empty();
 
     loop {
-        if embedded {
-            ensure_dpi(&cfg, &mut child);
-        }
+        ensure_dpi(&cfg, &mut child, &mut goodbye);
         if auto_plain {
             resolver.set_plain(&sysdns::network_dns(&state));
         }
@@ -121,10 +119,10 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
         }
     }
 
-    if let Some(c) = child.as_mut() {
+    for c in [child.as_mut(), goodbye.as_mut()].into_iter().flatten() {
         dpi::stop(c);
     }
-    if cfg.dpi_tool == DpiTool::ByeDpi {
+    if cfg.dpi_tool.uses_proxifyre() {
         dpi::stop_proxifyre();
     }
     drover_stop.store(true, std::sync::atomic::Ordering::SeqCst);

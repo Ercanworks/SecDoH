@@ -71,7 +71,7 @@ pub fn install(cfg: &Config, log: &dyn Fn(String)) -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     rt.block_on(resolver.doh(&proxy::build_query("discord.com"))).map_err(|e| format!("DoH sunucusuna ulaşılamadı: {e}"))?;
 
-    if cfg.dpi_tool == DpiTool::ByeDpi && !dpi::driver_installed() {
+    if cfg.dpi_tool.uses_proxifyre() && !dpi::driver_installed() {
         log("Windows Packet Filter sürücüsü indirilip kuruluyor...".into());
         dpi::install_driver()?;
     }
@@ -81,26 +81,29 @@ pub fn install(cfg: &Config, log: &dyn Fn(String)) -> Result<(), String> {
     if std::net::UdpSocket::bind("127.0.0.1:53").is_err() || std::net::TcpListener::bind("127.0.0.1:53").is_err() {
         return Err("53. port başka bir program tarafından kullanılıyor (ör. DNSCrypt, SplitWire, AdGuard). Onu kapatıp tekrar dene.".into());
     }
-    if cfg.dpi_tool != DpiTool::ByeDpi {
+    if cfg.dpi_tool.uses_proxifyre() {
+        // Servis çöktüyse ProxiFyre eski kurallarla açık kalmış olabilir; yeni ayarla başlasın.
+        dpi::stop_proxifyre();
+    } else {
         dpi::remove_proxifyre();
     }
-    if !matches!(cfg.dpi_tool, DpiTool::Drover | DpiTool::Warp) {
+    if !cfg.dpi_tool.uses_dll() {
         crate::drover::remove();
     }
     config::save(cfg)?;
-    if matches!(cfg.dpi_tool, DpiTool::GoodbyeDpi | DpiTool::ByeDpi | DpiTool::Drover) {
+    if cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() || cfg.goodbye_combo() {
         dpi::extract()?;
     }
-    if matches!(cfg.dpi_tool, DpiTool::Drover | DpiTool::Warp) {
+    if cfg.dpi_tool.uses_dll() {
         log("Discord Drover indiriliyor ve doğrulanıyor...".into());
         crate::drover::prepare()?;
     }
-    if cfg.dpi_tool == DpiTool::Warp && crate::warp::load().is_none() {
+    if cfg.dpi_tool.uses_tunnel() && crate::warp::load().is_none() {
         log("Cloudflare WARP kaydı alınıyor...".into());
         crate::warp::save(&crate::warp::register()?)?;
     }
-    if cfg.dpi_tool == DpiTool::ByeDpi {
-        dpi::register_proxifyre(&cfg.apps)?;
+    if cfg.dpi_tool.uses_proxifyre() {
+        dpi::register_proxifyre(&cfg.apps, cfg.dpi_tool.uses_tunnel())?;
     }
 
     let info = ServiceInfo {

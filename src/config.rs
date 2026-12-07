@@ -37,8 +37,29 @@ pub enum DpiTool {
     Drover,
     /// Discord DLL'i + exe içindeki WireGuard tüneli (Cloudflare WARP ya da kullanıcının profili).
     Warp,
+    /// ProxiFyre (Discord, tarayıcılar, eklenen uygulamalar) + WireGuard tüneli. Tünel yalnızca TCP taşır.
+    ProxifyreWarp,
     /// Kullanıcının kendi aracı: o açıkken DNS yönlendirilir.
     External,
+}
+
+impl DpiTool {
+    /// Programları ProxiFyre sürücüsüyle yerel SOCKS vekiline yönlendirir.
+    pub fn uses_proxifyre(self) -> bool {
+        matches!(self, DpiTool::ByeDpi | DpiTool::ProxifyreWarp)
+    }
+    /// Discord'u Drover DLL'iyle yerel SOCKS vekiline yönlendirir.
+    pub fn uses_dll(self) -> bool {
+        matches!(self, DpiTool::Drover | DpiTool::Warp)
+    }
+    /// SOCKS vekili exe içindeki WireGuard tünelidir.
+    pub fn uses_tunnel(self) -> bool {
+        matches!(self, DpiTool::Warp | DpiTool::ProxifyreWarp)
+    }
+    /// SOCKS vekili gömülü ByeDPI'dır.
+    pub fn uses_byedpi(self) -> bool {
+        matches!(self, DpiTool::ByeDpi | DpiTool::Drover)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -55,9 +76,12 @@ pub struct Config {
     /// true: listedekiler değil bütün DNS sorguları DoH ile çözülür (tüm cihaz).
     #[serde(default)]
     pub doh_all: bool,
-    /// Discord dışında ByeDPI'ye yönlendirilecek uygulamalar (exe adı, uzantısız). Yalnızca ByeDPI + ProxiFyre.
+    /// Discord dışında yönlendirilecek uygulamalar (exe adı, uzantısız). Yalnızca ProxiFyre yöntemleri.
     #[serde(default)]
     pub apps: Vec<String>,
+    /// ProxiFyre yöntemlerinde GoodbyeDPI de (listedeki alan adlarına, bütün programlarda) çalışır.
+    #[serde(default)]
+    pub goodbye_too: bool,
 }
 
 impl Config {
@@ -71,7 +95,13 @@ impl Config {
             domains: DISCORD_DOMAINS.iter().map(|s| s.to_string()).collect(),
             doh_all: false,
             apps: Vec::new(),
+            goodbye_too: false,
         }
+    }
+
+    /// GoodbyeDPI, seçili ProxiFyre yönteminin yanında da çalışacak mı?
+    pub fn goodbye_combo(&self) -> bool {
+        self.goodbye_too && self.dpi_tool.uses_proxifyre()
     }
 }
 

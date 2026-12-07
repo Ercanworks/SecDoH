@@ -87,6 +87,7 @@ pub fn tool_name(tool: DpiTool) -> &'static str {
         DpiTool::Drover => "ByeDPI + Discord DLL",
         DpiTool::None => "Yalnızca DoH",
         DpiTool::Warp => "WireGuard tüneli + Discord DLL",
+        DpiTool::ProxifyreWarp => "WireGuard tüneli + ProxiFyre",
         DpiTool::External => "Kendi aracım",
     }
 }
@@ -125,7 +126,7 @@ pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(St
                 DpiTool::None => (1, None),
                 DpiTool::GoodbyeDpi => (dpi::LEVELS, Some(0)),
                 DpiTool::ByeDpi | DpiTool::Drover => (dpi::LEVELS, Some(TEST_PORT)),
-                DpiTool::Warp => (1, Some(TEST_PORT)),
+                DpiTool::Warp | DpiTool::ProxifyreWarp => (1, Some(TEST_PORT)),
                 DpiTool::External => continue,
             };
             for level in 1..=levels {
@@ -134,7 +135,7 @@ pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(St
                 }
                 let ok = match port {
                     None => check(&addrs, None, cancel).await,
-                    Some(port) if tool == DpiTool::Warp => match warp_probe(cfg, &addrs, port, cancel, log).await {
+                    Some(port) if tool.uses_tunnel() => match warp_probe(cfg, &addrs, port, cancel, log).await {
                         Ok(ok) => ok,
                         Err(e) => {
                             log(format!("{name}: {e}"));
@@ -194,10 +195,10 @@ async fn warp_probe(cfg: &Config, addrs: &[(String, IpAddr)], port: u16, cancel:
 /// Bulunan ayarların okunur özeti, ör. "GoodbyeDPI: güç 2, 3, 5".
 pub fn summary(found: &[Outcome]) -> String {
     let mut parts: Vec<String> = Vec::new();
-    for tool in [DpiTool::None, DpiTool::GoodbyeDpi, DpiTool::ByeDpi, DpiTool::Drover, DpiTool::Warp] {
+    for tool in [DpiTool::None, DpiTool::GoodbyeDpi, DpiTool::ByeDpi, DpiTool::Drover, DpiTool::Warp, DpiTool::ProxifyreWarp] {
         let levels: Vec<String> = found.iter().filter(|o| o.tool == tool).map(|o| o.level.to_string()).collect();
         if !levels.is_empty() {
-            parts.push(if matches!(tool, DpiTool::None | DpiTool::Warp) { tool_name(tool).into() } else { format!("{}: güç {}", tool_name(tool), levels.join(", ")) });
+            parts.push(if tool == DpiTool::None || tool.uses_tunnel() { tool_name(tool).into() } else { format!("{}: güç {}", tool_name(tool), levels.join(", ")) });
         }
     }
     parts.join("; ")
