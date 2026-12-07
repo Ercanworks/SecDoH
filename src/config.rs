@@ -116,7 +116,16 @@ pub fn out(msg: &str, err: bool) {
 pub fn log(msg: &str) {
     out(msg, false);
     let _ = std::fs::create_dir_all(data_dir());
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("secdoh.log")) {
+    let path = data_dir().join("secdoh.log");
+    // BOM'suz UTF-8'i Windows PowerShell 5.1 ve eski araçlar ANSI sanıp Türkçe harfleri bozar.
+    const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+    let mut head = [0u8; 3];
+    let has_bom = std::fs::File::open(&path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && head == BOM;
+    if !has_bom {
+        let old = std::fs::read(&path).unwrap_or_default();
+        let _ = std::fs::write(&path, [&BOM[..], &old].concat());
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
         let _ = writeln!(f, "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}] {msg}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     }
