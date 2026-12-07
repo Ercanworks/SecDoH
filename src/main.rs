@@ -54,6 +54,8 @@ fn main() {
         "" | "install" | "uninstall" | "probe" if !is_admin() => {
             if relaunch_elevated(cmd) { Ok(()) } else { Err("Yönetici izni verilmedi.".into()) }
         }
+        // Yönetici olmadan DNS değiştirilemez; yarım çalışıp başarılı görünmesin.
+        "run" if !is_admin() => Err("run komutu yönetici olarak çalıştırılmalı.".into()),
         "" => gui::run(),
         "install" => config::load().and_then(|cfg| install::install(&cfg, &|m| config::out(&m, false))),
         "uninstall" => install::uninstall().map(|m| config::out(&m, false)),

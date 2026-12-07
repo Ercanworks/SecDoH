@@ -20,6 +20,17 @@ const LOCAL_V6: &str = "::1";
 #[derive(Serialize, Deserialize, Default)]
 pub struct Saved {
     pub adapters: BTreeMap<String, (String, String)>,
+    /// Her 3 sn'de yeniden denenen hataların günlüğe bir kez yazılması için.
+    #[serde(skip)]
+    warned: std::collections::BTreeSet<String>,
+}
+
+impl Saved {
+    fn warn_once(&mut self, key: &str, msg: &str) {
+        if self.warned.insert(key.to_string()) {
+            config::log(msg);
+        }
+    }
 }
 
 struct Adapter {
@@ -140,14 +151,19 @@ pub fn apply(state: &mut Saved) -> bool {
         if !persist(state) {
             // Özgün ayar kaydedilemezse dokunma: geri yükleyemeyeceğimiz bir değişiklik yapmayalım.
             state.adapters.remove(&a.guid);
-            config::log(&format!("{} yazılamadı, DNS değiştirilmedi", state_path().display()));
+            let msg = format!("{} yazılamadı, DNS değiştirilmedi", state_path().display());
+            state.warn_once("persist", &msg);
             continue;
         }
+        // IPv4 ayarlanamazsa bağdaştırıcı yönlendirilmiş sayılmaz (bir sonraki turda yeniden denenir).
         if let Err(e) = set_ns(&a.guid, false, LOCAL_V4) {
-            config::log(&format!("{} IPv4 DNS ayarlanamadı: {e}", a.guid));
+            state.adapters.remove(&a.guid);
+            persist(state);
+            state.warn_once(&a.guid, &format!("{} IPv4 DNS ayarlanamadı, bu bağdaştırıcı yönlendirilmedi: {e}", a.guid));
+            continue;
         }
         if let Err(e) = set_ns(&a.guid, true, LOCAL_V6) {
-            config::log(&format!("{} IPv6 DNS ayarlanamadı: {e}", a.guid));
+            state.warn_once(&format!("{}-v6", a.guid), &format!("{} IPv6 DNS ayarlanamadı: {e}", a.guid));
         }
         changed = true;
     }
@@ -155,17 +171,22 @@ pub fn apply(state: &mut Saved) -> bool {
 }
 
 /// Kaydedilen özgün DNS ayarlarını geri yükler. Geri yüklenemeyenler
-/// durum dosyasında kalır, bir sonraki denemede tekrar denenir.
-pub fn restore(state: &mut Saved) {
+/// durum dosyasında kalır, bir sonraki denemede tekrar denenir. Hepsi geri yüklendiyse true.
+pub fn restore(state: &mut Saved) -> bool {
+    let mut failed = Vec::new();
     state.adapters.retain(|guid, (v4, v6)| {
         let r4 = set_ns(guid, false, v4);
         let r6 = set_ns(guid, true, v6);
         if let Err(e) = r4.as_ref().and(r6.as_ref()) {
-            config::log(&format!("{guid} geri yüklenemedi: {e}"));
+            failed.push((guid.clone(), e.clone()));
         }
         r4.is_err() || r6.is_err()
     });
+    for (guid, e) in failed {
+        state.warn_once(&format!("{guid}-geri"), &format!("{guid} geri yüklenemedi: {e}"));
+    }
     persist(state);
+    state.adapters.is_empty()
 }
 
 /// Bağdaştırıcının DHCP'den aldığı IPv4 DNS sunucuları (kayıt defterinden).

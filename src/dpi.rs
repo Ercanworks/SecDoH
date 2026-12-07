@@ -188,7 +188,9 @@ pub fn register_proxifyre() -> Result<(), String> {
 "#
     );
     std::fs::write(bin_dir().join("proxifyre").join("app-config.json"), cfg).map_err(|e| e.to_string())?;
-    firewall(true);
+    if !firewall(true) {
+        return Err("ProxiFyre için güvenlik duvarı kuralı eklenemedi (netsh). Başka bir güvenlik duvarı yazılımı engelliyor olabilir.".into());
+    }
     if our_proxifyre(ServiceAccess::QUERY_STATUS).is_some() {
         return Ok(());
     }
@@ -213,15 +215,18 @@ const FW_RULE: &str = "SecDoH ProxiFyre";
 
 /// ProxiFyre yönlendirdiği bağlantıları kendi dinleyicilerine (rastgele port) aldığı için gelen
 /// bağlantı izni ister. Yalnızca ProxiFyre.exe'ye özel iki kural (TCP, UDP); önce eskisi silinir.
-fn firewall(add: bool) {
+/// Eklenecek kurallar eklenemediyse false.
+fn firewall(add: bool) -> bool {
     let netsh = |args: &[String]| {
-        let _ = Command::new("netsh").args(args).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).status();
+        Command::new("netsh").args(args).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).status().is_ok_and(|s| s.success())
     };
     let base = ["advfirewall", "firewall"].map(String::from);
+    // Kural yoksa silme komutu hata döner; önemsiz.
     netsh(&[&base[..], &["delete".into(), "rule".into(), format!("name={FW_RULE}")]].concat());
+    let mut ok = true;
     if add {
         for proto in ["TCP", "UDP"] {
-            netsh(&[
+            ok &= netsh(&[
                 &base[..],
                 &[
                     "add".into(),
@@ -238,6 +243,7 @@ fn firewall(add: bool) {
             .concat());
         }
     }
+    ok
 }
 
 /// Kayıtlı ProxiFyre servisini başlatır.
@@ -267,13 +273,12 @@ pub fn stop_proxifyre() {
     }
 }
 
-/// Bizim kurduğumuz ProxiFyre servisini durdurup siler.
-pub fn remove_proxifyre() {
+/// Bizim kurduğumuz ProxiFyre servisini durdurup siler. Servis kaldıysa (silinemediyse) false.
+pub fn remove_proxifyre() -> bool {
     stop_proxifyre();
-    if let Some(s) = our_proxifyre(ServiceAccess::DELETE) {
-        let _ = s.delete();
-    }
+    let removed = our_proxifyre(ServiceAccess::DELETE).is_none_or(|s| s.delete().is_ok());
     firewall(false);
+    removed
 }
 
 pub fn stop(child: &mut Child) {

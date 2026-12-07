@@ -23,17 +23,28 @@ pub fn status() -> Option<ServiceState> {
     svc.query_status().ok().map(|s| s.current_state)
 }
 
+/// Servisi açar; kurulu değilse None, başka bir hatada (ör. erişim) Err.
+fn open(mgr: &ServiceManager, access: ServiceAccess) -> Result<Option<windows_service::service::Service>, String> {
+    match mgr.open_service(SERVICE_NAME, access) {
+        Ok(s) => Ok(Some(s)),
+        // ERROR_SERVICE_DOES_NOT_EXIST
+        Err(windows_service::Error::Winapi(e)) if e.raw_os_error() == Some(1060) => Ok(None),
+        Err(e) => Err(format!("SecDoH servisi açılamadı: {e}")),
+    }
+}
+
 /// Servis çalışıyorsa durdurur ve durana kadar (en fazla 10 sn) bekler.
 /// Durunca servis DNS ayarlarını ve DPI aracını kendisi geri alır.
 pub fn stop() -> Result<(), String> {
     let mgr = manager()?;
-    let Ok(svc) = mgr.open_service(SERVICE_NAME, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP) else { return Ok(()) };
-    if svc.query_status().map(|s| s.current_state == ServiceState::Stopped).unwrap_or(true) {
+    let Some(svc) = open(&mgr, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP)? else { return Ok(()) };
+    let stopped = |svc: &windows_service::service::Service| svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped);
+    if stopped(&svc) {
         return Ok(());
     }
-    let _ = svc.stop();
+    let _ = svc.stop(); // sonuç aşağıda durumdan anlaşılır
     for _ in 0..40 {
-        if svc.query_status().map(|s| s.current_state == ServiceState::Stopped).unwrap_or(true) {
+        if stopped(&svc) {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(250));
@@ -43,7 +54,7 @@ pub fn stop() -> Result<(), String> {
 
 fn remove(mgr: &ServiceManager) -> Result<bool, String> {
     stop()?;
-    let Ok(svc) = mgr.open_service(SERVICE_NAME, ServiceAccess::DELETE) else { return Ok(false) };
+    let Some(svc) = open(mgr, ServiceAccess::DELETE)? else { return Ok(false) };
     svc.delete().map_err(|e| format!("Servis silinemedi: {e}"))?;
     // Silme, servis tutamacı kapanınca tamamlanır; aynı adla hemen yeniden oluşturmak için kısa bekleme.
     drop(svc);
@@ -106,7 +117,7 @@ pub fn install(cfg: &Config, log: &dyn Fn(String)) -> Result<(), String> {
         account_password: None,
     };
     let svc = mgr
-        .create_service(&info, ServiceAccess::START | ServiceAccess::CHANGE_CONFIG)
+        .create_service(&info, ServiceAccess::START | ServiceAccess::CHANGE_CONFIG | ServiceAccess::QUERY_STATUS)
         .map_err(|e| format!("Servis oluşturulamadı: {e}"))?;
     let _ = svc.set_description("Discord ve seçili sitelerin DNS sorgularını DoH ile şifreler, DPI aracını yönetir.");
     // Servis çökerse kendiliğinden yeniden başlasın: açılışta kalan DNS ayarını geri alır.
@@ -122,6 +133,17 @@ pub fn install(cfg: &Config, log: &dyn Fn(String)) -> Result<(), String> {
         log(format!("Uyarı: servisin çökünce yeniden başlama ayarı yapılamadı: {e}"));
     }
     svc.start::<&str>(&[]).map_err(|e| format!("Servis başlatılamadı: {e}"))?;
+    // Servis açılır açılmaz hata verip kapanabilir (ör. 53. port, DoH): birkaç saniye izle.
+    for _ in 0..12 {
+        std::thread::sleep(Duration::from_millis(250));
+        if svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped) {
+            let last = std::fs::read_to_string(config::data_dir().join("secdoh.log"))
+                .ok()
+                .and_then(|t| t.lines().last().and_then(|l| l.split_once("] Servis hatası: ")).map(|(_, e)| e.to_string()))
+                .unwrap_or_default();
+            return Err(format!("Servis başladıktan hemen sonra durdu. {last}").trim_end().to_string());
+        }
+    }
     log("Kuruldu, servis çalışıyor.".into());
     Ok(())
 }
@@ -135,13 +157,16 @@ pub fn uninstall() -> Result<String, String> {
         sysdns::restore(&mut state);
         sysdns::flush_cache();
     }
-    dpi::remove_proxifyre();
+    let pf_removed = dpi::remove_proxifyre();
     let discord_locked = crate::drover::remove();
     let mut msg = String::from(if removed { "SecDoH kaldırıldı." } else { "Kurulu servis bulunamadı, kalanlar temizlendi." });
     if state.adapters.is_empty() {
         msg.push_str(" DNS ayarları eski haline döndü.");
     } else {
         msg.push_str(" Bazı bağdaştırıcıların DNS ayarı geri yüklenemedi; Kaldır'a tekrar bas ya da ağ ayarlarından DNS'i otomatiğe al.");
+    }
+    if !pf_removed {
+        msg.push_str(" ProxiFyre servisi silinemedi; bilgisayarı yeniden başlatıp Kaldır'a tekrar bas.");
     }
     if discord_locked {
         msg.push_str(" Discord açık: DLL devre dışı bırakıldı, Discord'u yeniden başlat.");

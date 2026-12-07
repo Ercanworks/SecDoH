@@ -109,9 +109,11 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
                 config::log("Sistem DNS'i yerel vekile yönlendirildi");
             }
         } else if !state.adapters.is_empty() {
-            sysdns::restore(&mut state);
+            let ok = sysdns::restore(&mut state);
             sysdns::flush_cache();
-            config::log("DPI aracı kapandı, DNS ayarları geri yüklendi");
+            if ok {
+                config::log("DPI aracı kapandı, DNS ayarları geri yüklendi");
+            }
         }
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(3)) => {}
@@ -133,9 +135,13 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     if dll && !SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst) && crate::drover::remove() {
         config::log("Discord açık: DLL devre dışı bırakıldı, Discord'u yeniden başlatınca vekilsiz çalışır");
     }
-    sysdns::restore(&mut state);
+    let ok = sysdns::restore(&mut state);
     sysdns::flush_cache();
-    config::log("Durduruldu, DNS ayarları geri yüklendi");
+    config::log(if ok {
+        "Durduruldu, DNS ayarları geri yüklendi"
+    } else {
+        "Durduruldu, ama bazı DNS ayarları geri yüklenemedi (bir sonraki açılışta yeniden denenecek; hemen düzeltmek için Kaldır'a bas)"
+    });
     Ok(())
 }
 
@@ -146,8 +152,9 @@ pub fn start_dispatcher() -> Result<(), String> {
 }
 
 fn service_main(_args: Vec<OsString>) {
+    // run'daki hatalar run_service içinde yazılır; buraya yalnızca SCM kayıt hataları düşer.
     if let Err(e) = run_service() {
-        config::log(&format!("Servis hatası: {e}"));
+        config::log(&format!("Servis başlatılamadı: {e}"));
     }
 }
 
@@ -184,7 +191,11 @@ fn run_service() -> Result<(), String> {
         let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
         rt.block_on(run(cfg, rx))
     });
+    // Durdu bildirilince SCM süreci hemen sonlandırabilir: hata ondan önce yazılmalı.
+    if let Err(e) = &result {
+        config::log(&format!("Servis hatası: {e}"));
+    }
     let code = if result.is_ok() { 0 } else { 1 };
     let _ = h.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty(), code));
-    result
+    Ok(()) // hata yukarıda günlüğe yazıldı
 }
