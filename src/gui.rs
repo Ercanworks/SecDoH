@@ -22,14 +22,14 @@ const PRIMARY: Color32 = Color32::from_rgb(0x5e, 0x6a, 0xd2);
 const PRIMARY_HOVER: Color32 = Color32::from_rgb(0x82, 0x8f, 0xff);
 const SUCCESS: Color32 = Color32::from_rgb(0x27, 0xa6, 0x44);
 
-const HELP_DOH_ONLY: &str = "DPI yöntemi çalıştırılmaz, yalnızca DNS engeli aşılır. Sağlayıcın SNI/DPI ile engelliyorsa yetmez; Otomatik bul yeterli olup olmadığını dener.";
-const HELP_PROGRAMS: &str = "Yalnızca Discord (DLL): sürücü gerekmez. Discord güncellenince DLL kendiliğinden yeniden kopyalanır. Kurduktan sonra Discord'u yeniden başlat.\nDiscord + uygulamalar (ProxiFyre): Discord, tarayıcılar ve Uygulamalar listesindeki programlar yönlendirilir. Windows Packet Filter sürücüsü gerekir; yoksa üreticisinden indirilip kurulur.";
-const HELP_TRANSPORT: &str = "ByeDPI: bağlantıyı parçalayarak SNI engelini aşar; güç seviyesini Otomatik bul ile seçebilirsin.\nWireGuard tüneli: trafik şifreli tünelden gider, IP engelinde de çalışır. Profil yoksa Kur'a basınca ücretsiz Cloudflare WARP kaydı alınır (WARP koşullarının kabulü demektir). Sesli sohbet ve diğer UDP trafiği tünele girmez, doğrudan gider.\nGoodbyeDPI: listedeki sitelere bütün programlarda uygulanır (WinDivert sürücüsü). Programa göre ayıramadığı için ProxiFyre ile birleşmez.";
-const HELP_PROFILE: &str = "WireGuard profili: .conf dosyası (ProtonVPN, Mullvad...). Dosyayı pencereye sürükleyip de bırakabilirsin. WARP'a dön, kendi profilini silip ücretsiz WARP'a geri döner.";
-const HELP_SITES: &str = "Discord kendiliğinden ekli. Eklediğin sitelere de DoH ve DPI yöntemi uygulanır. Birden fazla adresi virgülle ayırıp yapıştırabilirsin.";
-const HELP_APPS: &str = "Yalnızca \"Discord + uygulamalar (ProxiFyre)\" seçiliyken çalışır. Exe adını yaz ya da Seç ile programı göster (ör. RobloxPlayerBeta.exe). Bu programların bağlantıları da seçili yöntemden geçer; WireGuard tünelinde yalnızca TCP. Diğer yöntemlerde programın alan adlarını Siteler'e ekle.";
-const HELP_ALL: &str = "Yalnızca Discord ve eklediğin siteler değil, bilgisayardaki bütün DNS sorguları şifrelenir. DoH sunucusuna ulaşılamazsa hiçbir site açılmaz. DPI yöntemi yine yalnızca listedeki sitelere uygulanır.";
-const HELP_APP: &str = "Discord ve seçtiğin sitelerin engelini aşar: DNS sorgularını DoH ile şifreler, gerekirse bir DPI yöntemi çalıştırır. Diğer sitelerin DNS'i ağın normal DNS'iyle devam eder.";
+const HELP_DOH_ONLY: &str = "DPI yöntemi çalışmaz, yalnızca DNS şifrelenir. Sağlayıcın siteleri DNS ile engelliyorsa yeter, daha güçlü engellerde yetmez. Yetip yetmediğini Otomatik bul ile dene.";
+const HELP_PROGRAMS: &str = "Yalnızca Discord (DLL): Discord'un klasörüne bir DLL koyar, sürücü gerekmez. Kurduktan sonra Discord'u yeniden başlat.\nDiscord + uygulamalar (ProxiFyre): Discord'u, tarayıcıları ve Uygulamalar listesindeki programları yönlendirir. Windows Packet Filter sürücüsü gerekir, yoksa Kur sırasında indirilir.";
+const HELP_TRANSPORT: &str = "ByeDPI: bağlantıyı parçalayarak engeli aşar. Yalnızca Siteler listesindeki adreslere uygulanır.\nWireGuard tüneli: trafiği şifreli bir tünelden geçirir, IP engelinde de çalışır. Profil yüklemezsen Kur sırasında ücretsiz Cloudflare WARP hesabı açılır (WARP kullanım koşulları geçerlidir). Sesli sohbet (UDP) tünele girmez.\nGoodbyeDPI: Siteler listesindeki adreslere bütün programlarda uygulanır. Bu yöntemde Programlar seçimi kullanılmaz.";
+const HELP_PROFILE: &str = "ProtonVPN, Mullvad gibi bir servisten aldığın WireGuard .conf dosyası. Dosyayı pencereye sürükleyerek de yükleyebilirsin. WARP'a dön, yüklediğin profili silip WARP'a geçer.";
+const HELP_SITES: &str = "Discord'un adresleri zaten ekli. Buraya eklediğin sitelere de DoH ve DPI yöntemi uygulanır. Birden fazla adresi virgülle ayırıp tek seferde ekleyebilirsin.";
+const HELP_APPS: &str = "Yalnızca Programlar'da ProxiFyre seçiliyken çalışır. Exe adını yaz ya da Seç ile dosyayı göster.\nByeDPI yalnızca Siteler listesindeki adreslere uygulanır: programın bağlandığı alan adlarını Siteler'e de ekle. WireGuard tünelinde programın bütün TCP trafiği tünelden geçer, UDP geçmez.";
+const HELP_ALL: &str = "Yalnızca listedekiler değil, bilgisayardaki bütün DNS sorguları DoH ile gönderilir. DoH sunucusuna ulaşılamazsa hiçbir site açılmaz. DPI yöntemini etkilemez.";
+const HELP_APP: &str = "Discord'un ve eklediğin sitelerin DNS sorgularını şifreli (DoH) gönderir, seçilen DPI yöntemiyle engeli aşar. Diğer sitelere dokunmaz.";
 
 pub fn run() -> Result<(), String> {
     let options = eframe::NativeOptions {
@@ -393,7 +393,7 @@ impl eframe::App for App {
                         self.job(&ctx, |_| install::uninstall());
                     }
                 });
-                hint(ui, "Servis bu klasördeki exe'yi kullanır: kurduktan sonra klasörü taşıma ya da silme.");
+                hint(ui, "Servis bu klasördeki exe'yi kullanır. Kurduktan sonra klasörü taşıma ya da silme.");
             });
 
         egui::CentralPanel::default().frame(egui::Frame::new().fill(CANVAS).inner_margin(16)).show(ui, |ui| {
@@ -556,11 +556,11 @@ impl eframe::App for App {
                                 });
                             }
                             help(ui, if t == DpiTool::None {
-                                "Yalnızca DoH'un Discord'u açmaya yetip yetmediğini dener."
+                                "Yalnızca DoH ile Discord'a ulaşılıp ulaşılamadığını dener."
                             } else if t.uses_tunnel() {
-                                "Tünel üzerinden Discord'a ulaşılıyor mu dener."
+                                "Tünelden Discord'a ulaşılıp ulaşılamadığını dener."
                             } else {
-                                "Seçili yöntemi bütün güç seviyelerinde dener (1-2 dk), çalışanları listeler."
+                                "Seçili yöntemi her güç seviyesinde dener (1-2 dk) ve çalışan en hafif seviyeyi seçer."
                             });
                         });
                         nat_l = ui.min_rect().height();
@@ -577,7 +577,7 @@ impl eframe::App for App {
                                     ui.selectable_value(&mut self.doh_choice, i, n);
                                 }
                             });
-                            help(ui, "Discord ve eklediğin sitelerin DNS sorgularının şifreli gönderileceği sunucu.");
+                            help(ui, "DNS sorgularının şifreli gönderileceği sunucu.");
                             ui.end_row();
                             if self.doh_choice == DOH_PRESETS.len() {
                                 ui.label("");
@@ -591,9 +591,9 @@ impl eframe::App for App {
                             ui.label("Normal DNS");
                             ui.add(egui::TextEdit::singleline(&mut self.plain_text).desired_width(230.0).hint_text("Otomatik (ağın kendi DNS'i)"));
                             help(ui, if self.cfg.doh_all {
-                                "Tüm cihaz modunda yalnızca DoH sunucusunun adını çözmek için kullanılır. Boş bırakırsan ağın kendi DNS'i kullanılır."
+                                "Yalnızca DoH sunucusunun adresini bulmak için kullanılır. Boşsa ağın DNS'i kullanılır."
                             } else {
-                                "Discord ve eklediğin siteler dışındaki sorgular için. Boş bırakırsan ağın kendi DNS'i kullanılır; ağ değişince de çalışır."
+                                "Listede olmayan sitelerin DNS'i. Boşsa ağın DNS'i kullanılır."
                             });
                             ui.end_row();
                         });
