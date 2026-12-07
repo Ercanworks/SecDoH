@@ -8,21 +8,21 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_service::service::ServiceState;
 
-// DESIGN.md renkleri
-const CANVAS: Color32 = Color32::from_rgb(0x13, 0x12, 0x11);
-const SURFACE1: Color32 = Color32::from_rgb(0x1b, 0x1a, 0x18);
-const SURFACE2: Color32 = Color32::from_rgb(0x22, 0x21, 0x1e);
-const SURFACE3: Color32 = Color32::from_rgb(0x2a, 0x28, 0x25);
-const HAIRLINE: Color32 = Color32::from_rgb(0x30, 0x2e, 0x2a);
-const HAIRLINE_STRONG: Color32 = Color32::from_rgb(0x45, 0x41, 0x3b);
-const INK: Color32 = Color32::from_rgb(0xef, 0xeb, 0xe4);
-const INK_MUTED: Color32 = Color32::from_rgb(0xc4, 0xbe, 0xb4);
-const INK_SUBTLE: Color32 = Color32::from_rgb(0x8c, 0x86, 0x7c);
-const PRIMARY: Color32 = Color32::from_rgb(0xe8, 0xa3, 0x3d);
-const PRIMARY_HOVER: Color32 = Color32::from_rgb(0xf2, 0xb8, 0x5c);
-/// Amber düğmelerin üzerindeki yazı
-const ON_PRIMARY: Color32 = Color32::from_rgb(0x1f, 0x16, 0x08);
-const SUCCESS: Color32 = Color32::from_rgb(0x7c, 0xc4, 0x6e);
+// Klasik Windows aracı görünümü: düz gri yüzeyler, Windows mavisi vurgu
+const CANVAS: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
+const SURFACE1: Color32 = Color32::from_rgb(0x19, 0x19, 0x19);
+const SURFACE2: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
+const SURFACE3: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
+const HAIRLINE: Color32 = Color32::from_rgb(0x45, 0x45, 0x45);
+const HAIRLINE_STRONG: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);
+const INK: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
+const INK_MUTED: Color32 = Color32::from_rgb(0xd6, 0xd6, 0xd6);
+const INK_SUBTLE: Color32 = Color32::from_rgb(0x8f, 0x8f, 0x8f);
+const PRIMARY: Color32 = Color32::from_rgb(0x00, 0x78, 0xd4);
+const PRIMARY_HOVER: Color32 = Color32::from_rgb(0x1a, 0x8a, 0xe0);
+/// Mavi düğmelerin üzerindeki yazı
+const ON_PRIMARY: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
+const SUCCESS: Color32 = Color32::from_rgb(0x6c, 0xcb, 0x5f);
 
 const HELP_DOH_ONLY: &str = "DPI yöntemi çalışmaz, yalnızca DNS şifrelenir. Sağlayıcın siteleri DNS ile engelliyorsa yeter, daha güçlü engellerde yetmez. Yetip yetmediğini Yöntemi test et ile dene.";
 const HELP_PROGRAMS: &str = "Yalnızca Discord (DLL): Discord'un klasörüne bir DLL koyar, sürücü gerekmez. Kurduktan sonra Discord'u yeniden başlat.\nDiscord + uygulamalar (ProxiFyre): Discord'u, tarayıcıları ve Uygulamalar listesindeki programları yönlendirir. Windows Packet Filter sürücüsü gerekir, yoksa Kur sırasında indirilir.";
@@ -284,9 +284,9 @@ impl App {
         let (tool, level, tested) = (p.tool, p.level, p.tested);
         let (prog, how) = describe(tool);
         let mut choice = None;
-        let r = egui::Modal::new(egui::Id::unique("auto_confirm")).frame(egui::Frame::new().fill(SURFACE2).stroke(Stroke::new(1.0, HAIRLINE_STRONG)).corner_radius(CornerRadius::same(8)).inner_margin(20)).show(ctx, |ui| {
+        let r = egui::Modal::new(egui::Id::unique("auto_confirm")).frame(egui::Frame::new().fill(SURFACE2).stroke(Stroke::new(1.0, HAIRLINE_STRONG)).inner_margin(20)).show(ctx, |ui| {
             ui.set_width(420.0);
-            ui.label(RichText::new("Otomatik kurulum").color(INK).size(16.0).strong());
+            ui.label(RichText::new("Otomatik kurulum").color(INK).size(16.0));
             ui.add_space(6.0);
             if tested {
                 ui.label(RichText::new(if tool == DpiTool::None { "Bu bağlantıda DPI yöntemi gerekmiyor, yalnızca DoH yetiyor:" } else { "Bu bağlantıda çalışan en hafif ayar:" }).color(INK_MUTED));
@@ -403,20 +403,22 @@ fn style(ctx: &egui::Context) {
     }
     let mut v = egui::Visuals::dark();
     v.panel_fill = CANVAS;
-    v.window_fill = SURFACE1;
+    v.window_fill = SURFACE2;
+    // Metin kutuları ve listeler zeminden biraz koyu (Windows'taki gibi)
     v.extreme_bg_color = SURFACE1;
     v.faint_bg_color = SURFACE2;
     v.override_text_color = Some(INK_MUTED);
-    v.selection.bg_fill = Color32::from_rgb(0x5c, 0x43, 0x1c);
-    v.selection.stroke = Stroke::new(1.0, PRIMARY);
+    v.selection.bg_fill = PRIMARY;
+    v.selection.stroke = Stroke::new(1.0, INK);
     v.hyperlink_color = PRIMARY_HOVER;
-    let r = CornerRadius::same(4);
+    let r = CornerRadius::same(2);
+    let hover = Color32::from_rgb(0x3d, 0x3d, 0x3d);
     for (w, fill, stroke) in [
         (&mut v.widgets.noninteractive, SURFACE2, HAIRLINE),
         (&mut v.widgets.inactive, SURFACE3, HAIRLINE_STRONG),
-        (&mut v.widgets.hovered, SURFACE3, PRIMARY_HOVER),
-        (&mut v.widgets.active, SURFACE3, PRIMARY),
-        (&mut v.widgets.open, SURFACE3, PRIMARY),
+        (&mut v.widgets.hovered, hover, Color32::from_rgb(0x78, 0x78, 0x78)),
+        (&mut v.widgets.active, SURFACE2, PRIMARY),
+        (&mut v.widgets.open, SURFACE2, PRIMARY),
     ] {
         w.bg_fill = fill;
         w.weak_bg_fill = fill;
@@ -436,26 +438,26 @@ fn style(ctx: &egui::Context) {
         s.text_styles.insert(TextStyle::Small, FontId::proportional(12.0));
         s.text_styles.insert(TextStyle::Monospace, FontId::monospace(12.0));
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        s.spacing.button_padding = egui::vec2(14.0, 6.0);
+        s.spacing.button_padding = egui::vec2(12.0, 5.0);
         s.spacing.slider_width = 260.0;
     });
 }
 
+/// Klasik Windows grup kutusu: kare çerçeve, başlık üst çizginin üzerinde.
 fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new()
-        .fill(SURFACE1)
+    ui.add_space(8.0);
+    let r = egui::Frame::new()
         .stroke(Stroke::new(1.0, HAIRLINE))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(12)
+        .inner_margin(egui::Margin { left: 12, right: 12, top: 14, bottom: 12 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            if !title.is_empty() {
-                ui.label(RichText::new(title).color(INK).size(15.0).strong());
-                ui.add_space(2.0);
-            }
             add(ui);
         });
-    ui.add_space(10.0);
+    let g = ui.painter().layout_no_wrap(title.to_string(), egui::FontId::proportional(14.0), INK);
+    let pos = r.response.rect.left_top() + egui::vec2(10.0, -g.size().y / 2.0);
+    ui.painter().rect_filled(egui::Rect::from_min_size(pos - egui::vec2(4.0, 0.0), g.size() + egui::vec2(8.0, 0.0)), 0.0, CANVAS);
+    ui.painter().galley(pos, g, INK);
+    ui.add_space(4.0);
 }
 
 /// Etiketin üzerine gelince açıklama; imleç yardım okuna döner ki açıklama olduğu anlaşılsın.
@@ -472,7 +474,7 @@ fn list_editor(ui: &mut egui::Ui, id: &str, items: &[String], new: &mut String, 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
             for (i, d) in items.iter().enumerate() {
-                egui::Frame::new().fill(SURFACE3).stroke(Stroke::new(1.0, HAIRLINE)).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+                egui::Frame::new().fill(SURFACE3).stroke(Stroke::new(1.0, HAIRLINE)).corner_radius(CornerRadius::same(2)).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.label(RichText::new(d).color(INK));
                     if ui.add(egui::Button::new(RichText::new("×").color(INK_SUBTLE)).frame(false).small()).on_hover_text("Sil").clicked() {
@@ -580,18 +582,12 @@ impl eframe::App for App {
             ui.columns(2, |cols| {
                 {
                     let ui = &mut cols[0];
-                    card(ui, "", |ui| {
-                        // Başlık satırı: sağda "Yalnızca DoH". Açıkken aşağıdaki seçimler griye döner ama yerinde kalır.
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("DPI yöntemi").color(INK).size(15.0).strong());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let mut only = self.cfg.dpi_tool == DpiTool::None;
-                                if ui.checkbox(&mut only, "Yalnızca DoH").on_hover_text(HELP_DOH_ONLY).changed() {
-                                    self.cfg.dpi_tool = if only { DpiTool::None } else { self.last_sel };
-                                }
-                            });
-                        });
-                        ui.add_space(4.0);
+                    card(ui, "DPI yöntemi", |ui| {
+                        // "Yalnızca DoH" açıkken aşağıdaki seçimler griye döner ama yerinde kalır.
+                        let mut only = self.cfg.dpi_tool == DpiTool::None;
+                        if ui.checkbox(&mut only, "Yalnızca DoH kullan (DPI yöntemi çalışmaz)").on_hover_text(HELP_DOH_ONLY).changed() {
+                            self.cfg.dpi_tool = if only { DpiTool::None } else { self.last_sel };
+                        }
                         let on = self.cfg.dpi_tool != DpiTool::None;
                         // Yalnızca DoH açıkken seçimler son DPI yöntemini gösterir.
                         let shown = if on { self.cfg.dpi_tool } else { self.last_sel };
