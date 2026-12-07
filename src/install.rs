@@ -91,7 +91,7 @@ pub fn install(cfg: &Config, log: &dyn Fn(String)) -> Result<(), String> {
         crate::drover::remove();
     }
     config::save(cfg)?;
-    if cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() || cfg.goodbye_combo() {
+    if cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() {
         dpi::extract()?;
     }
     if cfg.dpi_tool.uses_dll() {

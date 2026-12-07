@@ -17,12 +17,9 @@ pub const SERVICE_NAME: &str = "SecDoH";
 static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// DPI aracını (ve ByeDPI için ProxiFyre servisini) çalışır durumda tutar.
-fn ensure_dpi(cfg: &Config, child: &mut Option<Child>, goodbye: &mut Option<Child>) {
+fn ensure_dpi(cfg: &Config, child: &mut Option<Child>) {
     if cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() {
         ensure_tool(cfg, cfg.dpi_tool, child);
-    }
-    if cfg.goodbye_combo() {
-        ensure_tool(cfg, DpiTool::GoodbyeDpi, goodbye);
     }
     if cfg.dpi_tool.uses_proxifyre() && !dpi::proxifyre_running() {
         match dpi::start_proxifyre() {
@@ -74,7 +71,7 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     } else {
         None
     };
-    let embedded = cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() || cfg.goodbye_combo();
+    let embedded = cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi();
     // Discord güncellenince yeni app-x.y.z klasörünü açar açmaz yeni sürümü başlatır; DLL'in ondan
     // önce yerinde olması için klasörler ayrı bir iş parçacığında her saniye denetlenir.
     let drover_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -92,11 +89,11 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     if embedded {
         dpi::extract()?;
     }
-    let (mut child, mut goodbye): (Option<Child>, Option<Child>) = (None, None);
+    let mut child: Option<Child> = None;
     let auto_plain = cfg.plain_dns.is_empty();
 
     loop {
-        ensure_dpi(&cfg, &mut child, &mut goodbye);
+        ensure_dpi(&cfg, &mut child);
         if auto_plain {
             resolver.set_plain(&sysdns::network_dns(&state));
         }
@@ -119,7 +116,7 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
         }
     }
 
-    for c in [child.as_mut(), goodbye.as_mut()].into_iter().flatten() {
+    if let Some(c) = child.as_mut() {
         dpi::stop(c);
     }
     if cfg.dpi_tool.uses_proxifyre() {

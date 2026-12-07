@@ -262,7 +262,6 @@ mod tests {
             domains: domains.iter().map(|s| s.to_string()).collect(),
             doh_all: false,
             apps: vec![],
-            goodbye_too: false,
         })
         .unwrap()
     }
@@ -278,7 +277,6 @@ mod tests {
             domains: vec!["discord.com".into()],
             doh_all: true,
             apps: vec![],
-            goodbye_too: false,
         })
         .unwrap();
         assert!(r.is_secure(&build_query("example.com")));

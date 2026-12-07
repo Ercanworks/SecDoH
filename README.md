@@ -21,9 +21,10 @@ haline döner, kurulan her şey silinir.
 
 ## Yöntemler
 
-Arayüzde **Seçici** kipte iki seçim yapılır: **Programlar** (yalnızca Discord: DLL, ya da Discord +
-tarayıcılar + eklediğin uygulamalar: ProxiFyre) ve **Engel aşma** (ByeDPI ya da WireGuard tüneli).
-Dört birleşimin hepsi kullanılabilir; ProxiFyre seçiliyken istenirse GoodbyeDPI de yanında çalışır.
+Arayüzde iki seçim yapılır: **Programlar** (yalnızca Discord: DLL, ya da Discord + tarayıcılar +
+eklediğin uygulamalar: ProxiFyre) ve **Engel aşma** (ByeDPI, WireGuard tüneli ya da GoodbyeDPI).
+ByeDPI ve tünel iki program seçeneğiyle de birleşir. GoodbyeDPI programa göre ayıramadığı için
+yalnızca sistem genelinde çalışır. DPI kartındaki **Yalnızca DoH** kutusu DPI yöntemini kapatır.
 
 | Yöntem | Ne yapar | Kapsam |
 |---|---|---|
@@ -32,8 +33,7 @@ Dört birleşimin hepsi kullanılabilir; ProxiFyre seçiliyken istenirse Goodbye
 | ByeDPI + ProxiFyre | Discord'u, tarayıcıları ve "Uygulamalar" listesine eklediğin programları (exe adıyla) yerel ByeDPI vekiline yönlendirir (Windows Packet Filter sürücüsü gerekir, gerekirse indirilir) | Discord, tarayıcılar ve eklediğin uygulamalar |
 | WireGuard tüneli + Discord DLL (WARP) | Discord'u exe'nin içinde çalışan WireGuard tüneline sokar: ücretsiz Cloudflare WARP (hesapsız) ya da kendi profilin (ProtonVPN, Mullvad .conf). Sürücü yok, diğer trafik tünele girmez; IP engelinde de çalışır | Yalnızca Discord (sesli sohbet tünele girmez) |
 | WireGuard tüneli + ProxiFyre | Discord'u, tarayıcıları ve eklediğin uygulamaları WireGuard tüneline sokar (Windows Packet Filter sürücüsü gerekir). Tünel yalnızca TCP taşır | Discord, tarayıcılar ve eklediğin uygulamalar (UDP doğrudan gider) |
-| Yok, yalnızca DoH | Yalnızca DNS engelini aşar | Listedeki alan adları |
-| Kendi aracım | Kendi açtığın GoodbyeDPI/ByeDPI/zapret açıkken DNS'i devreye alır | Listedeki alan adları |
+| Yalnızca DoH | Yalnızca DNS engelini aşar | Listedeki alan adları |
 
 **Güç** kaydırıcısı (1-6) hafif paket bölmeden sahte paketli güçlü yöntemlere kadar ayarları
 değiştirir. Daha güçlü ayar bazı siteleri bozabilir; **Otomatik bul** çalışan seviyeleri gösterir.

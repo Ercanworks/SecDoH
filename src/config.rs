@@ -79,9 +79,6 @@ pub struct Config {
     /// Discord dışında yönlendirilecek uygulamalar (exe adı, uzantısız). Yalnızca ProxiFyre yöntemleri.
     #[serde(default)]
     pub apps: Vec<String>,
-    /// ProxiFyre yöntemlerinde GoodbyeDPI de (listedeki alan adlarına, bütün programlarda) çalışır.
-    #[serde(default)]
-    pub goodbye_too: bool,
 }
 
 impl Config {
@@ -95,13 +92,7 @@ impl Config {
             domains: DISCORD_DOMAINS.iter().map(|s| s.to_string()).collect(),
             doh_all: false,
             apps: Vec::new(),
-            goodbye_too: false,
         }
-    }
-
-    /// GoodbyeDPI, seçili ProxiFyre yönteminin yanında da çalışacak mı?
-    pub fn goodbye_combo(&self) -> bool {
-        self.goodbye_too && self.dpi_tool.uses_proxifyre()
     }
 }
 
