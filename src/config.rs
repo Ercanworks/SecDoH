@@ -60,7 +60,7 @@ pub struct Config {
 impl Config {
     pub fn default_with(plain_dns: Vec<String>) -> Self {
         Config {
-            dpi_tool: DpiTool::GoodbyeDpi,
+            dpi_tool: DpiTool::Drover,
             dpi_level: 3,
             watch_processes: DPI_PROCESSES.iter().map(|s| s.to_string()).collect(),
             doh_url: DOH_PRESETS[0].1.to_string(),

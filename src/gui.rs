@@ -23,9 +23,9 @@ const PRIMARY_HOVER: Color32 = Color32::from_rgb(0x82, 0x8f, 0xff);
 const SUCCESS: Color32 = Color32::from_rgb(0x27, 0xa6, 0x44);
 
 const TOOLS: &[(DpiTool, &str)] = &[
-    (DpiTool::GoodbyeDpi, "GoodbyeDPI (önerilen)"),
+    (DpiTool::Drover, "ByeDPI + Discord DLL (önerilen, sürücüsüz)"),
+    (DpiTool::GoodbyeDpi, "GoodbyeDPI"),
     (DpiTool::ByeDpi, "ByeDPI + ProxiFyre"),
-    (DpiTool::Drover, "ByeDPI + Discord DLL (sürücüsüz)"),
     (DpiTool::None, "Yok, yalnızca DoH"),
     (DpiTool::Warp, "WireGuard tüneli + Discord DLL (WARP)"),
     (DpiTool::External, "Kendi aracım (açıkken devreye gir)"),
