@@ -100,7 +100,7 @@ pub fn install(cfg: &Config, log: &dyn Fn(String)) -> Result<(), String> {
         crate::warp::save(&crate::warp::register()?)?;
     }
     if cfg.dpi_tool == DpiTool::ByeDpi {
-        dpi::register_proxifyre()?;
+        dpi::register_proxifyre(&cfg.apps)?;
     }
 
     let info = ServiceInfo {

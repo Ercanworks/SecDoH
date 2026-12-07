@@ -55,6 +55,9 @@ pub struct Config {
     /// true: listedekiler değil bütün DNS sorguları DoH ile çözülür (tüm cihaz).
     #[serde(default)]
     pub doh_all: bool,
+    /// Discord dışında ByeDPI'ye yönlendirilecek uygulamalar (exe adı, uzantısız). Yalnızca ByeDPI + ProxiFyre.
+    #[serde(default)]
+    pub apps: Vec<String>,
 }
 
 impl Config {
@@ -67,6 +70,7 @@ impl Config {
             plain_dns,
             domains: DISCORD_DOMAINS.iter().map(|s| s.to_string()).collect(),
             doh_all: false,
+            apps: Vec::new(),
         }
     }
 }

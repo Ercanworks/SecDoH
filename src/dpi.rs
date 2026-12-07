@@ -174,20 +174,21 @@ fn our_proxifyre(access: ServiceAccess) -> Option<windows_service::service::Serv
 /// ve kendi servisi olarak kaydeder. ProxiFyre Topshelf kullanır: başka bir servisin altında
 /// çalıştırılırsa kendini servis sanıp kapanır, bu yüzden ayrı servis olur. Kayıt da etkileşimli
 /// oturum ister; bu yüzden servisin içinden değil, kurulum sırasında yapılır.
-pub fn register_proxifyre() -> Result<(), String> {
+/// ProxiFyre'ın app-config.json içeriği. `apps`: kullanıcının eklediği uygulamalar (TCP+UDP).
+fn proxifyre_config(apps: &[String]) -> String {
     let ep = format!("127.0.0.1:{SOCKS_PORT}");
-    let cfg = format!(
-        r#"{{
-  "logLevel": "Error",
-  "bypassLan": true,
-  "proxies": [
-    {{ "id": "discord", "appNames": ["discord"], "socks5ProxyEndpoint": "{ep}", "supportedProtocols": ["TCP", "UDP"] }},
-    {{ "id": "browsers", "appNames": ["chrome", "msedge", "firefox", "opera", "brave", "yandex"], "socks5ProxyEndpoint": "{ep}", "supportedProtocols": ["TCP"] }}
-  ]
-}}
-"#
-    );
-    std::fs::write(bin_dir().join("proxifyre").join("app-config.json"), cfg).map_err(|e| e.to_string())?;
+    let mut proxies = vec![
+        serde_json::json!({ "id": "discord", "appNames": ["discord"], "socks5ProxyEndpoint": ep, "supportedProtocols": ["TCP", "UDP"] }),
+        serde_json::json!({ "id": "browsers", "appNames": ["chrome", "msedge", "firefox", "opera", "brave", "yandex"], "socks5ProxyEndpoint": ep, "supportedProtocols": ["TCP"] }),
+    ];
+    if !apps.is_empty() {
+        proxies.push(serde_json::json!({ "id": "apps", "appNames": apps, "socks5ProxyEndpoint": ep, "supportedProtocols": ["TCP", "UDP"] }));
+    }
+    serde_json::to_string_pretty(&serde_json::json!({ "logLevel": "Error", "bypassLan": true, "proxies": proxies })).unwrap_or_default()
+}
+
+pub fn register_proxifyre(apps: &[String]) -> Result<(), String> {
+    std::fs::write(bin_dir().join("proxifyre").join("app-config.json"), proxifyre_config(apps)).map_err(|e| e.to_string())?;
     if !firewall(true) {
         return Err("ProxiFyre için güvenlik duvarı kuralı eklenemedi (netsh). Başka bir güvenlik duvarı yazılımı engelliyor olabilir.".into());
     }
@@ -321,5 +322,19 @@ pub fn install_driver() -> Result<(), String> {
     match status.code() {
         Some(0) | Some(3010) => Ok(()),
         c => Err(format!("Sürücü kurulamadı (msiexec çıkış kodu {c:?})")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn proxifyre_config_apps() {
+        let v: serde_json::Value = serde_json::from_str(&super::proxifyre_config(&[])).unwrap();
+        assert_eq!(v["proxies"].as_array().unwrap().len(), 2);
+        let v: serde_json::Value = serde_json::from_str(&super::proxifyre_config(&["robloxplayerbeta".into(), "a\"b".into()])).unwrap();
+        let p = &v["proxies"][2];
+        assert_eq!(p["appNames"], serde_json::json!(["robloxplayerbeta", "a\"b"]));
+        assert_eq!(p["supportedProtocols"], serde_json::json!(["TCP", "UDP"]));
+        assert_eq!(p["socks5ProxyEndpoint"], format!("127.0.0.1:{}", super::SOCKS_PORT));
     }
 }

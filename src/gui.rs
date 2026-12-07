@@ -46,6 +46,27 @@ fn split_list(s: &str) -> Vec<String> {
     s.split([',', ' ', ';', '\n', '\r']).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
+/// Uygulama kutusundaki adlar: boşluk içerebilir ("Riot Client.exe", tam yol), bu yüzden yalnızca
+/// virgül/noktalı virgül/satırla bölünür; klasör ve ".exe" atılır, küçük harfe çevrilir.
+fn app_names(s: &str) -> Vec<String> {
+    s.split([',', ';', '\n', '\r'])
+        .map(|a| a.trim().trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").trim().to_ascii_lowercase())
+        .map(|a| a.strip_suffix(".exe").map(str::to_string).unwrap_or(a))
+        .filter(|a| !a.is_empty())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn app_names_normalized() {
+        assert_eq!(
+            super::app_names("RobloxPlayerBeta.exe, C:\\Program Files\\Riot Games\\Riot Client.exe;\n \"Steam.EXE\" ,,"),
+            ["robloxplayerbeta", "riot client", "steam"]
+        );
+    }
+}
+
 struct App {
     cfg: Config,
     doh_choice: usize,
@@ -54,7 +75,10 @@ struct App {
     /// Discord dışındaki siteler; her değişiklik hemen ayar dosyasına yazılır.
     sites: Vec<String>,
     new_site: String,
-    /// Siteler değişti ama kurulu servise henüz uygulanmadı
+    /// ByeDPI + ProxiFyre'da Discord dışında yönlendirilecek uygulamalar (exe adı, uzantısız)
+    apps: Vec<String>,
+    new_app: String,
+    /// Siteler/uygulamalar değişti ama kurulu servise henüz uygulanmadı
     sites_dirty: bool,
     watch_text: String,
     busy: Arc<AtomicBool>,
@@ -85,6 +109,8 @@ impl App {
             plain_text: cfg.plain_dns.join(", "),
             sites: cfg.domains.iter().filter(|d| !DISCORD_DOMAINS.contains(&d.as_str())).cloned().collect(),
             new_site: String::new(),
+            apps: cfg.apps.clone(),
+            new_app: String::new(),
             sites_dirty: false,
             watch_text: cfg.watch_processes.join(", "),
             cfg,
@@ -107,6 +133,7 @@ impl App {
         c.plain_dns = split_list(&self.plain_text);
         c.watch_processes = split_list(&self.watch_text);
         c.domains = DISCORD_DOMAINS.iter().map(|s| s.to_string()).chain(self.sites.iter().cloned()).collect();
+        c.apps = self.apps.clone();
         c
     }
 
@@ -120,6 +147,18 @@ impl App {
             }
         }
         self.new_site.clear();
+        self.save_sites();
+    }
+
+    /// Kutudaki uygulama adlarını listeye ekler. Tam yol ya da "Oyun.exe" yazılabilir; ProxiFyre
+    /// için yalnızca küçük harfli, uzantısız exe adı saklanır.
+    fn add_apps(&mut self) {
+        for a in app_names(&self.new_app) {
+            if a != "discord" && !self.apps.contains(&a) {
+                self.apps.push(a);
+            }
+        }
+        self.new_app.clear();
         self.save_sites();
     }
 
@@ -138,10 +177,12 @@ impl App {
         self.log.lock().unwrap().push(msg);
     }
 
-    /// Yalnızca site listesini ayar dosyasına yazar (diğer ayarlar dosyadaki gibi kalır).
+    /// Yalnızca site ve uygulama listelerini ayar dosyasına yazar (diğer ayarlar dosyadaki gibi kalır).
     fn save_sites(&mut self) {
         let mut c = config::load().unwrap_or_else(|_| self.build_config());
-        c.domains = self.build_config().domains;
+        let b = self.build_config();
+        c.domains = b.domains;
+        c.apps = b.apps;
         if let Err(e) = config::save(&c) {
             self.log.lock().unwrap().push(format!("Siteler kaydedilemedi: {e}"));
         }
@@ -237,6 +278,32 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
             add(ui);
         });
     ui.add_space(12.0);
+}
+
+/// Silinebilir öğe listesi ve ekleme kutusu. Dönüş: (silinecek sıra, eklenmek istendi mi).
+fn list_editor(ui: &mut egui::Ui, id: &str, items: &[String], new: &mut String, placeholder: &str, max_h: f32) -> (Option<usize>, bool) {
+    let mut remove = None;
+    egui::ScrollArea::vertical().id_salt(id).max_height(max_h).show(ui, |ui| {
+        for (i, d) in items.iter().enumerate() {
+            ui.horizontal(|ui| {
+                if ui.small_button("Sil").clicked() {
+                    remove = Some(i);
+                }
+                ui.label(RichText::new(d).color(INK));
+            });
+        }
+    });
+    let mut add = false;
+    ui.horizontal(|ui| {
+        let r = ui.add(egui::TextEdit::singleline(new).desired_width(260.0).hint_text(placeholder));
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let has = !new.trim().is_empty();
+        if (ui.add_enabled(has, egui::Button::new("Ekle")).clicked() || enter) && has {
+            add = true;
+            r.request_focus();
+        }
+    });
+    (remove, add)
 }
 
 fn hint(ui: &mut egui::Ui, text: &str) {
@@ -451,32 +518,33 @@ impl eframe::App for App {
                 }
 
                 let ui = &mut cols[1];
-                card(ui, "Ek siteler", |ui| {
-                    hint(ui, "Discord kendiliğinden ekli. Eklediğin sitelere de DoH ve DPI yöntemi uygulanır.");
-                    let mut remove = None;
-                    egui::ScrollArea::vertical().id_salt("sites").max_height(110.0).show(ui, |ui| {
-                        for (i, d) in self.sites.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                if ui.small_button("Sil").clicked() {
-                                    remove = Some(i);
-                                }
-                                ui.label(RichText::new(d).color(INK));
-                            });
-                        }
-                    });
+                card(ui, "Ek siteler ve uygulamalar", |ui| {
+                    hint(ui, "Discord ekli. Eklediğin sitelere de DoH ve DPI uygulanır.");
+                    let (remove, add) = list_editor(ui, "sites", &self.sites, &mut self.new_site, "ornek.com", 66.0);
                     if let Some(i) = remove {
                         self.sites.remove(i);
                         self.save_sites();
                     }
-                    ui.horizontal(|ui| {
-                        let r = ui.add(egui::TextEdit::singleline(&mut self.new_site).desired_width(260.0).hint_text("ornek.com"));
-                        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        let has = !self.new_site.trim().is_empty();
-                        if (ui.add_enabled(has, egui::Button::new("Ekle")).clicked() || enter) && has {
-                            self.add_sites();
-                            r.request_focus();
+                    if add {
+                        self.add_sites();
+                    }
+                    ui.add_space(6.0);
+                    // Uygulama listesi yalnızca ProxiFyre'da işe yarar; diğer yöntemlerde yer kaplamasın.
+                    if self.cfg.dpi_tool == DpiTool::ByeDpi {
+                        ui.label(RichText::new("Uygulamalar").color(INK));
+                        hint(ui, "Exe adını yaz (ör. RobloxPlayerBeta.exe); bağlantıları da ByeDPI'den geçer.");
+                        let (remove, add) = list_editor(ui, "apps", &self.apps, &mut self.new_app, "Oyun.exe", 48.0);
+                        if let Some(i) = remove {
+                            self.apps.remove(i);
+                            self.save_sites();
                         }
-                    });
+                        if add {
+                            self.add_apps();
+                        }
+                    } else {
+                        let n = if self.apps.is_empty() { String::new() } else { format!(" ({} kayıtlı)", self.apps.len()) };
+                        hint(ui, &format!("Uygulama eklemek yalnızca ByeDPI + ProxiFyre yönteminde var{n}. Diğer yöntemlerde programın alan adlarını yukarıya ekle."));
+                    }
                     if self.sites_dirty {
                         hint(ui, "Kaydedildi. Çalışan servise uygulamak için Kur / Güncelle'ye bas.");
                     }

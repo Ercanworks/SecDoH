@@ -261,6 +261,7 @@ mod tests {
             plain_dns: vec!["8.8.8.8".into()],
             domains: domains.iter().map(|s| s.to_string()).collect(),
             doh_all: false,
+            apps: vec![],
         })
         .unwrap()
     }
@@ -275,6 +276,7 @@ mod tests {
             plain_dns: vec!["8.8.8.8".into()],
             domains: vec!["discord.com".into()],
             doh_all: true,
+            apps: vec![],
         })
         .unwrap();
         assert!(r.is_secure(&build_query("example.com")));
