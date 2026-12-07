@@ -1,4 +1,4 @@
-//! Otomatik bulma: seçilen DPI yönteminin bu bilgisayarda hangi güç seviyelerinde çalıştığını dener.
+//! Yöntem testi ve otomatik kurulum: DPI yöntemlerinin bu bağlantıda hangi güç seviyelerinde çalıştığını dener.
 
 use crate::config::{Config, DpiTool, DISCORD_DOMAINS, DPI_PROCESSES};
 use crate::{dpi, proxy, sysdns, warp};
@@ -92,10 +92,11 @@ pub fn tool_name(tool: DpiTool) -> &'static str {
     }
 }
 
-/// Verilen yöntemleri bütün güç seviyelerinde dener ve bütün adresleri açan ayarları döndürür
-/// (ilk başarıda durmaz). `cancel` kurulunca o ana kadar bulunanlarla döner.
+/// Verilen yöntemleri sırayla, her birini güç 1'den başlayarak dener ve bütün adresleri açan ayarları
+/// döndürür. `first`: ilk çalışan ayarda durur (otomatik kurulum en hafif ayarı arar).
+/// `cancel` kurulunca o ana kadar bulunanlarla döner.
 /// ProxiFyre ve DLL yöntemleri de ByeDPI'yi kullandığı için ByeDPI vekiliyle test edilir.
-pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(String)) -> Result<Vec<Outcome>, String> {
+pub fn run(cfg: &Config, tools: &[DpiTool], first: bool, cancel: &AtomicBool, log: &dyn Fn(String)) -> Result<Vec<Outcome>, String> {
     let others: Vec<String> = DPI_PROCESSES.iter().map(|s| s.to_string()).collect();
     if sysdns::any_running(&others) {
         return Err("Başka bir DPI aracı (GoodbyeDPI, ByeDPI ya da zapret) çalışıyor. Kapatıp tekrar dene.".into());
@@ -167,6 +168,9 @@ pub fn run(cfg: &Config, tools: &[DpiTool], cancel: &AtomicBool, log: &dyn Fn(St
                 report(&if levels > 1 { format!("{name} güç {level}") } else { name.to_string() }, ok);
                 if ok == total {
                     found.push(Outcome { tool, level });
+                    if first {
+                        break 'tools;
+                    }
                 }
             }
         }

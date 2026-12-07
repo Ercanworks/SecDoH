@@ -9,26 +9,29 @@ use std::time::{Duration, Instant};
 use windows_service::service::ServiceState;
 
 // DESIGN.md renkleri
-const CANVAS: Color32 = Color32::from_rgb(0x01, 0x01, 0x02);
-const SURFACE1: Color32 = Color32::from_rgb(0x0f, 0x10, 0x11);
-const SURFACE2: Color32 = Color32::from_rgb(0x14, 0x15, 0x16);
-const SURFACE3: Color32 = Color32::from_rgb(0x18, 0x19, 0x1a);
-const HAIRLINE: Color32 = Color32::from_rgb(0x23, 0x25, 0x2a);
-const HAIRLINE_STRONG: Color32 = Color32::from_rgb(0x34, 0x34, 0x3a);
-const INK: Color32 = Color32::from_rgb(0xf7, 0xf8, 0xf8);
-const INK_MUTED: Color32 = Color32::from_rgb(0xd0, 0xd6, 0xe0);
-const INK_SUBTLE: Color32 = Color32::from_rgb(0x8a, 0x8f, 0x98);
-const PRIMARY: Color32 = Color32::from_rgb(0x5e, 0x6a, 0xd2);
-const PRIMARY_HOVER: Color32 = Color32::from_rgb(0x82, 0x8f, 0xff);
-const SUCCESS: Color32 = Color32::from_rgb(0x27, 0xa6, 0x44);
+const CANVAS: Color32 = Color32::from_rgb(0x13, 0x12, 0x11);
+const SURFACE1: Color32 = Color32::from_rgb(0x1b, 0x1a, 0x18);
+const SURFACE2: Color32 = Color32::from_rgb(0x22, 0x21, 0x1e);
+const SURFACE3: Color32 = Color32::from_rgb(0x2a, 0x28, 0x25);
+const HAIRLINE: Color32 = Color32::from_rgb(0x30, 0x2e, 0x2a);
+const HAIRLINE_STRONG: Color32 = Color32::from_rgb(0x45, 0x41, 0x3b);
+const INK: Color32 = Color32::from_rgb(0xef, 0xeb, 0xe4);
+const INK_MUTED: Color32 = Color32::from_rgb(0xc4, 0xbe, 0xb4);
+const INK_SUBTLE: Color32 = Color32::from_rgb(0x8c, 0x86, 0x7c);
+const PRIMARY: Color32 = Color32::from_rgb(0xe8, 0xa3, 0x3d);
+const PRIMARY_HOVER: Color32 = Color32::from_rgb(0xf2, 0xb8, 0x5c);
+/// Amber düğmelerin üzerindeki yazı
+const ON_PRIMARY: Color32 = Color32::from_rgb(0x1f, 0x16, 0x08);
+const SUCCESS: Color32 = Color32::from_rgb(0x7c, 0xc4, 0x6e);
 
-const HELP_DOH_ONLY: &str = "DPI yöntemi çalışmaz, yalnızca DNS şifrelenir. Sağlayıcın siteleri DNS ile engelliyorsa yeter, daha güçlü engellerde yetmez. Yetip yetmediğini Otomatik bul ile dene.";
+const HELP_DOH_ONLY: &str = "DPI yöntemi çalışmaz, yalnızca DNS şifrelenir. Sağlayıcın siteleri DNS ile engelliyorsa yeter, daha güçlü engellerde yetmez. Yetip yetmediğini Yöntemi test et ile dene.";
 const HELP_PROGRAMS: &str = "Yalnızca Discord (DLL): Discord'un klasörüne bir DLL koyar, sürücü gerekmez. Kurduktan sonra Discord'u yeniden başlat.\nDiscord + uygulamalar (ProxiFyre): Discord'u, tarayıcıları ve Uygulamalar listesindeki programları yönlendirir. Windows Packet Filter sürücüsü gerekir, yoksa Kur sırasında indirilir.";
 const HELP_TRANSPORT: &str = "ByeDPI: bağlantıyı parçalayarak engeli aşar. Yalnızca Siteler listesindeki adreslere uygulanır.\nWireGuard tüneli: trafiği şifreli bir tünelden geçirir, IP engelinde de çalışır. Profil yüklemezsen Kur sırasında ücretsiz Cloudflare WARP hesabı açılır (WARP kullanım koşulları geçerlidir). Sesli sohbet (UDP) tünele girmez.\nGoodbyeDPI: Siteler listesindeki adreslere bütün programlarda uygulanır. Bu yöntemde Programlar seçimi kullanılmaz.";
 const HELP_PROFILE: &str = "ProtonVPN, Mullvad gibi bir servisten aldığın WireGuard .conf dosyası. Dosyayı pencereye sürükleyerek de yükleyebilirsin. WARP'a dön, yüklediğin profili silip WARP'a geçer.";
 const HELP_SITES: &str = "Discord'un adresleri zaten ekli. Buraya eklediğin sitelere de DoH ve DPI yöntemi uygulanır. Birden fazla adresi virgülle ayırıp tek seferde ekleyebilirsin.";
 const HELP_APPS: &str = "Yalnızca Programlar'da ProxiFyre seçiliyken çalışır. Exe adını yaz ya da Seç ile dosyayı göster.\nByeDPI yalnızca Siteler listesindeki adreslere uygulanır: programın bağlandığı alan adlarını Siteler'e de ekle. WireGuard tünelinde programın bütün TCP trafiği tünelden geçer, UDP geçmez.";
 const HELP_ALL: &str = "Yalnızca listedekiler değil, bilgisayardaki bütün DNS sorguları DoH ile gönderilir. DoH sunucusuna ulaşılamazsa hiçbir site açılmaz. DPI yöntemini etkilemez.";
+const HELP_AUTO: &str = "Ne seçeceğini bilmiyorsan bunu kullan. Yöntemleri en hafifinden başlayarak bu internet bağlantısında dener: önce yalnızca DoH, sonra Discord DLL + ByeDPI, sonra GoodbyeDPI. Çalışan ilk ayarı gösterir, onaylarsan kurar. Birkaç dakika sürebilir; bu sırada servis durur.";
 const HELP_APP: &str = "Discord'un ve eklediğin sitelerin DNS sorgularını şifreli (DoH) gönderir, seçilen DPI yöntemiyle engeli aşar. Diğer sitelere dokunmaz.";
 
 pub fn run() -> Result<(), String> {
@@ -83,7 +86,7 @@ struct App {
     busy: Arc<AtomicBool>,
     log: Arc<Mutex<Vec<String>>>,
     found: Arc<Mutex<Option<probe::Outcome>>>,
-    /// Otomatik bul çalışıyor mu, durdurulması istendi mi
+    /// Test ya da otomatik kurulum çalışıyor mu, durdurulması istendi mi
     probing: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
     status: Option<ServiceState>,
@@ -96,6 +99,24 @@ struct App {
     last_sel: DpiTool,
     /// GoodbyeDPI'dan geri dönülünce Programlar seçimi (ProxiFyre mi) korunsun
     last_pf: bool,
+    /// Otomatik kurulumun iş parçacığından gelen öneri ve ekranda onay bekleyen öneri
+    proposal: Arc<Mutex<Option<Proposal>>>,
+    pending: Option<Proposal>,
+}
+
+/// Otomatik kurulumun bulduğu, onay bekleyen ayar.
+struct Proposal {
+    tool: DpiTool,
+    level: u8,
+    /// false: hiçbir yöntem çalışmadı, tünel denenmeden öneriliyor
+    tested: bool,
+}
+
+/// Bir yöntemin arayüzdeki iki seçimle karşılığı: (Programlar, Engel aşma).
+fn describe(t: DpiTool) -> (&'static str, &'static str) {
+    let prog = if t == DpiTool::GoodbyeDpi { "Bütün programlar (sistem geneli)" } else if t.uses_proxifyre() { "Discord + uygulamalar (ProxiFyre)" } else { "Yalnızca Discord (DLL)" };
+    let how = if t == DpiTool::GoodbyeDpi { "GoodbyeDPI" } else if t.uses_tunnel() { "WireGuard tüneli" } else { "ByeDPI" };
+    (prog, how)
 }
 
 impl App {
@@ -131,6 +152,8 @@ impl App {
             wg_name: warp::load().map(|p| p.name),
             last_sel: DpiTool::Drover,
             last_pf: false,
+            proposal: Arc::default(),
+            pending: None,
         }
         .with_last_sel()
     }
@@ -210,6 +233,141 @@ impl App {
     }
 
     /// İşi arka planda çalıştırır; ilerleme ve sonuç günlük alanına yazılır.
+    fn install_job(&mut self, ctx: &egui::Context) {
+        self.sites_dirty = false;
+        let cfg = self.build_config();
+        self.job(ctx, move |log| install::install(&cfg, log).map(|_| "Tamam. Discord'u yeniden başlat.".into()));
+    }
+
+    /// En hafiften ağıra yöntemleri dener; ilk çalışanı onaya sunar.
+    fn auto_job(&self, ctx: &egui::Context) {
+        let cfg = self.build_config();
+        // Uygulama eklenmişse onlar da yönlendirilsin diye ProxiFyre seçilir.
+        let pf = !cfg.apps.is_empty();
+        let tunnel = if pf { DpiTool::ProxifyreWarp } else { DpiTool::Warp };
+        let mut tools = vec![DpiTool::None, if pf { DpiTool::ByeDpi } else { DpiTool::Drover }, DpiTool::GoodbyeDpi];
+        // Tünel yalnızca kayıtlı profil varsa denenir: test sırasında habersiz WARP hesabı açılmasın.
+        if warp::load().is_some() {
+            tools.push(tunnel);
+        }
+        let (proposal, probing, cancel) = (self.proposal.clone(), self.probing.clone(), self.cancel.clone());
+        let installed = self.status.is_some();
+        probing.store(true, Ordering::SeqCst);
+        cancel.store(false, Ordering::SeqCst);
+        self.job(ctx, move |log| {
+            let r = (|| {
+                log("Otomatik kurulum: servis durduruluyor, yöntemler en hafifinden başlayarak deneniyor...".into());
+                install::stop()?;
+                probe::run(&cfg, &tools, true, &cancel, log)
+            })();
+            probing.store(false, Ordering::SeqCst);
+            let list = r?;
+            if cancel.load(Ordering::SeqCst) {
+                return Ok(if installed { "Durduruldu, ayarlar değiştirilmedi. Servis test için durduruldu; eski ayarla açmak için Kur / Güncelle'ye bas." } else { "Durduruldu, ayarlar değiştirilmedi." }.into());
+            }
+            let p = match list.first() {
+                Some(o) => Proposal { tool: o.tool, level: o.level, tested: true },
+                None => Proposal { tool: tunnel, level: cfg.dpi_level, tested: false },
+            };
+            let msg = if p.tested { format!("Çalışan ayar bulundu: {}. Onayını bekliyor.", probe::tool_name(p.tool)) } else { "Denenen yöntemlerin hiçbiri çalışmadı. Onayını bekliyor.".into() };
+            *proposal.lock().unwrap() = Some(p);
+            Ok(msg)
+        });
+    }
+
+    /// Onay penceresi. Kur'a basılırsa ayarı uygular ve kurar.
+    fn confirm_dialog(&mut self, ctx: &egui::Context) {
+        if self.pending.is_none() {
+            self.pending = self.proposal.lock().unwrap().take();
+        }
+        let Some(p) = &self.pending else { return };
+        let (tool, level, tested) = (p.tool, p.level, p.tested);
+        let (prog, how) = describe(tool);
+        let mut choice = None;
+        let r = egui::Modal::new(egui::Id::unique("auto_confirm")).frame(egui::Frame::new().fill(SURFACE2).stroke(Stroke::new(1.0, HAIRLINE_STRONG)).corner_radius(CornerRadius::same(8)).inner_margin(20)).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new("Otomatik kurulum").color(INK).size(16.0).strong());
+            ui.add_space(6.0);
+            if tested {
+                ui.label(RichText::new(if tool == DpiTool::None { "Bu bağlantıda DPI yöntemi gerekmiyor, yalnızca DoH yetiyor:" } else { "Bu bağlantıda çalışan en hafif ayar:" }).color(INK_MUTED));
+            } else {
+                ui.label(RichText::new("DoH, ByeDPI ve GoodbyeDPI bu bağlantıda Discord'u açamadı. Sağlayıcın büyük ihtimalle IP engeli uyguluyor. Önerilen ayar:").color(INK_MUTED));
+            }
+            ui.add_space(6.0);
+            egui::Grid::new("auto_grid").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                if tool == DpiTool::None {
+                    ui.label("DPI yöntemi");
+                    ui.label(RichText::new("Yok (yalnızca DoH)").color(INK).strong());
+                    ui.end_row();
+                } else {
+                    ui.label("Programlar");
+                    ui.label(RichText::new(prog).color(INK).strong());
+                    ui.end_row();
+                    ui.label("Engel aşma");
+                    ui.label(RichText::new(how).color(INK).strong());
+                    ui.end_row();
+                    if tool.uses_byedpi() || tool == DpiTool::GoodbyeDpi {
+                        ui.label("Güç");
+                        ui.label(RichText::new(format!("{level} ({})", dpi::level_name(level))).color(INK).strong());
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            let mut notes: Vec<&str> = Vec::new();
+            if !tested {
+                notes.push("Bu ayar test edilmedi.");
+            }
+            if tool.uses_tunnel() && self.wg_name.is_none() {
+                notes.push("Kur sırasında ücretsiz Cloudflare WARP hesabı açılır (WARP kullanım koşulları geçerlidir).");
+            }
+            if tool.uses_proxifyre() && !dpi::driver_installed() {
+                notes.push("Windows Packet Filter sürücüsü indirilip kurulur.");
+            }
+            if tool.uses_dll() {
+                notes.push("Kurduktan sonra Discord'u yeniden başlat.");
+            }
+            if tool == DpiTool::GoodbyeDpi {
+                notes.push("GoodbyeDPI listedeki sitelere bütün programlarda uygulanır.");
+            }
+            for n in notes {
+                hint(ui, n);
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Kur", true) {
+                    choice = Some(true);
+                }
+                if ui.button("Vazgeç").clicked() {
+                    choice = Some(false);
+                }
+            });
+        });
+        if choice.is_none() && r.should_close() {
+            choice = Some(false);
+        }
+        match choice {
+            Some(true) => {
+                self.pending = None;
+                self.cfg.dpi_tool = tool;
+                self.cfg.dpi_level = level;
+                if tool != DpiTool::None {
+                    self.last_sel = tool;
+                }
+                if tool != DpiTool::GoodbyeDpi {
+                    self.last_pf = tool.uses_proxifyre();
+                }
+                self.install_job(ctx);
+            }
+            Some(false) => {
+                self.pending = None;
+                let msg = if self.status.is_some() { "Vazgeçildi, ayarlar değiştirilmedi. Servis test için durduruldu; eski ayarla açmak için Kur / Güncelle'ye bas." } else { "Vazgeçildi, ayarlar değiştirilmedi." };
+                self.log.lock().unwrap().push(msg.into());
+            }
+            None => {}
+        }
+    }
+
     fn job(&self, ctx: &egui::Context, f: impl FnOnce(&dyn Fn(String)) -> Result<String, String> + Send + 'static) {
         if self.busy.swap(true, Ordering::SeqCst) {
             return;
@@ -249,10 +407,10 @@ fn style(ctx: &egui::Context) {
     v.extreme_bg_color = SURFACE1;
     v.faint_bg_color = SURFACE2;
     v.override_text_color = Some(INK_MUTED);
-    v.selection.bg_fill = PRIMARY;
-    v.selection.stroke = Stroke::new(1.0, INK);
+    v.selection.bg_fill = Color32::from_rgb(0x5c, 0x43, 0x1c);
+    v.selection.stroke = Stroke::new(1.0, PRIMARY);
     v.hyperlink_color = PRIMARY_HOVER;
-    let r = CornerRadius::same(6);
+    let r = CornerRadius::same(4);
     for (w, fill, stroke) in [
         (&mut v.widgets.noninteractive, SURFACE2, HAIRLINE),
         (&mut v.widgets.inactive, SURFACE3, HAIRLINE_STRONG),
@@ -287,7 +445,7 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(SURFACE1)
         .stroke(Stroke::new(1.0, HAIRLINE))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(6))
         .inner_margin(12)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -300,14 +458,9 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(10.0);
 }
 
-/// Küçük "?" düğmesi: üzerine gelince ipucu, tıklayınca dışarı tıklanana kadar açık kalan kutu.
-fn help(ui: &mut egui::Ui, text: &str) {
-    let r = ui.add(egui::Button::new(RichText::new("?").small().color(INK_MUTED)).small().corner_radius(CornerRadius::same(9)).min_size(egui::vec2(18.0, 18.0)));
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r));
-    let r = if open { r } else { r.on_hover_text(text) };
-    egui::Popup::from_toggle_button_response(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(320.0).show(|ui| {
-        ui.label(RichText::new(text).color(INK_MUTED));
-    });
+/// Etiketin üzerine gelince açıklama; imleç yardım okuna döner ki açıklama olduğu anlaşılsın.
+fn tip(r: egui::Response, text: &str) -> egui::Response {
+    r.on_hover_cursor(egui::CursorIcon::Help).on_hover_text(text)
 }
 
 /// Silinebilir öğe listesi ve ekleme kutusu. `picker`: yanına "Seç…" düğmesi koyar.
@@ -349,9 +502,12 @@ fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).color(INK_SUBTLE).small());
 }
 
+fn primary(text: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(text).color(ON_PRIMARY).strong()).fill(PRIMARY).stroke(Stroke::NONE)
+}
+
 fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
-    let b = egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY).stroke(Stroke::NONE);
-    ui.add_enabled(enabled, b).clicked()
+    ui.add_enabled(enabled, primary(text)).clicked()
 }
 
 impl eframe::App for App {
@@ -378,15 +534,15 @@ impl eframe::App for App {
             }
         }
 
+        self.confirm_dialog(&ctx);
+
         // Ana butonlar her zaman görünsün diye alta sabit.
         egui::Panel::bottom("actions")
             .frame(egui::Frame::new().fill(CANVAS).inner_margin(egui::Margin { left: 16, right: 16, top: 10, bottom: 14 }).stroke(egui::Stroke::new(1.0, HAIRLINE)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if primary_button(ui, "Kur / Güncelle", !busy) {
-                        self.sites_dirty = false;
-                        let cfg = self.build_config();
-                        self.job(&ctx, move |log| install::install(&cfg, log).map(|_| "Tamam. Discord'u yeniden başlat.".into()));
+                    if ui.add_enabled(!busy, egui::Button::new("Kur / Güncelle")).on_hover_text("Bu penceredeki ayarlarla kurar ya da kurulu servisi günceller.").clicked() {
+                        self.install_job(&ctx);
                     }
                     let leftovers = self.status.is_some() || dpi::bin_dir().exists() || !sysdns::load_state().adapters.is_empty();
                     if ui.add_enabled(!busy && leftovers, egui::Button::new("Kaldır")).clicked() {
@@ -398,9 +554,16 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().frame(egui::Frame::new().fill(CANVAS).inner_margin(16)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading(RichText::new("SecDoH").color(INK));
-                help(ui, HELP_APP);
+                tip(ui.heading(RichText::new("SecDoH").color(INK)), HELP_APP);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if busy && self.probing.load(Ordering::SeqCst) {
+                        if ui.add_enabled(!self.cancel.load(Ordering::SeqCst), egui::Button::new("Durdur").min_size(egui::vec2(0.0, 32.0))).clicked() {
+                            self.cancel.store(true, Ordering::SeqCst);
+                        }
+                    } else if ui.add_enabled(!busy, primary("Otomatik kurulum").min_size(egui::vec2(150.0, 32.0))).on_hover_text(HELP_AUTO).clicked() {
+                        self.auto_job(&ctx);
+                    }
+                    ui.add_space(12.0);
                     let (text, color) = match self.status {
                         Some(ServiceState::Running) => ("● Çalışıyor", SUCCESS),
                         Some(_) => ("● Kurulu, durdu", INK_SUBTLE),
@@ -422,9 +585,8 @@ impl eframe::App for App {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("DPI yöntemi").color(INK).size(15.0).strong());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                help(ui, HELP_DOH_ONLY);
                                 let mut only = self.cfg.dpi_tool == DpiTool::None;
-                                if ui.checkbox(&mut only, "Yalnızca DoH").changed() {
+                                if ui.checkbox(&mut only, "Yalnızca DoH").on_hover_text(HELP_DOH_ONLY).changed() {
                                     self.cfg.dpi_tool = if only { DpiTool::None } else { self.last_sel };
                                 }
                             });
@@ -444,8 +606,8 @@ impl eframe::App for App {
                             let mut pf = if gdpi { self.last_pf } else { shown.uses_proxifyre() };
                             // 0: ByeDPI, 1: WireGuard tüneli, 2: GoodbyeDPI
                             let mut how = if gdpi { 2 } else if shown.uses_tunnel() { 1 } else { 0 };
-                            egui::Grid::new("sel").num_columns(3).spacing([8.0, 6.0]).show(ui, |ui| {
-                                ui.label("Programlar");
+                            egui::Grid::new("sel").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                                tip(ui.label("Programlar"), HELP_PROGRAMS);
                                 // GoodbyeDPI programa göre ayıramaz: seçim kilitlenir.
                                 ui.add_enabled_ui(!gdpi, |ui| {
                                     egui::ComboBox::from_id_salt("prog").selected_text(if gdpi { ALL } else if pf { PF } else { DLL }).width(220.0).show_ui(ui, |ui| {
@@ -453,15 +615,13 @@ impl eframe::App for App {
                                         ui.selectable_value(&mut pf, true, PF);
                                     });
                                 });
-                                help(ui, HELP_PROGRAMS);
                                 ui.end_row();
-                                ui.label("Engel aşma");
+                                tip(ui.label("Engel aşma"), HELP_TRANSPORT);
                                 egui::ComboBox::from_id_salt("tun").selected_text([BYE, TUN, GDPI][how]).width(220.0).show_ui(ui, |ui| {
                                     ui.selectable_value(&mut how, 0, BYE);
                                     ui.selectable_value(&mut how, 1, TUN);
                                     ui.selectable_value(&mut how, 2, GDPI);
                                 });
-                                help(ui, HELP_TRANSPORT);
                                 ui.end_row();
                             });
                             if on {
@@ -500,7 +660,7 @@ impl eframe::App for App {
                             };
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new(text).color(INK));
-                                if ui.add_enabled(!busy, egui::Button::new("Profil yükle")).clicked()
+                                if ui.add_enabled(!busy, egui::Button::new("Profil yükle")).on_hover_text(HELP_PROFILE).clicked()
                                     && let Some(f) = rfd::FileDialog::new().add_filter("WireGuard", &["conf"]).pick_file()
                                 {
                                     self.import_profile(&f);
@@ -512,18 +672,24 @@ impl eframe::App for App {
                                     self.wg_name = None;
                                     self.log.lock().unwrap().push("Profil silindi. Kur / Güncelle'ye basınca ücretsiz WARP kaydı alınır.".into());
                                 }
-                                help(ui, HELP_PROFILE);
                             });
                         }
 
                         ui.add_space(4.0);
+                        let test_tip = if t == DpiTool::None {
+                            "Yalnızca DoH ile Discord'a ulaşılıp ulaşılamadığını dener."
+                        } else if t.uses_tunnel() {
+                            "Tünelden Discord'a ulaşılıp ulaşılamadığını dener."
+                        } else {
+                            "Seçili yöntemi her güç seviyesinde dener (1-2 dk) ve çalışan en hafif seviyeyi seçer."
+                        };
                         ui.horizontal(|ui| {
                             let probing = busy && self.probing.load(Ordering::SeqCst);
                             if probing {
                                 if ui.add_enabled(!self.cancel.load(Ordering::SeqCst), egui::Button::new("Durdur")).clicked() {
                                     self.cancel.store(true, Ordering::SeqCst);
                                 }
-                            } else if ui.add_enabled(!busy, egui::Button::new("Otomatik bul")).clicked() {
+                            } else if ui.add_enabled(!busy, egui::Button::new("Yöntemi test et")).on_hover_text(test_tip).clicked() {
                                 let cfg = self.build_config();
                                 let tool = cfg.dpi_tool;
                                 let (found, probing, cancel) = (self.found.clone(), self.probing.clone(), self.cancel.clone());
@@ -533,7 +699,7 @@ impl eframe::App for App {
                                     let r = (|| {
                                         log(format!("Servis durduruluyor, {} deneniyor...", probe::tool_name(tool)));
                                         install::stop()?;
-                                        probe::run(&cfg, &[tool], &cancel, log)
+                                        probe::run(&cfg, &[tool], false, &cancel, log)
                                     })();
                                     probing.store(false, Ordering::SeqCst);
                                     let list = r?;
@@ -555,13 +721,6 @@ impl eframe::App for App {
                                     }
                                 });
                             }
-                            help(ui, if t == DpiTool::None {
-                                "Yalnızca DoH ile Discord'a ulaşılıp ulaşılamadığını dener."
-                            } else if t.uses_tunnel() {
-                                "Tünelden Discord'a ulaşılıp ulaşılamadığını dener."
-                            } else {
-                                "Seçili yöntemi her güç seviyesinde dener (1-2 dk) ve çalışan en hafif seviyeyi seçer."
-                            });
                         });
                         nat_l = ui.min_rect().height();
                         ui.expand_to_include_y(ui.min_rect().top() + row_h);
@@ -569,15 +728,14 @@ impl eframe::App for App {
 
                     card(ui, "DNS ayarları", |ui| {
                         // Etiket solda, alan sağda: dikeyde yer kazandırır.
-                        egui::Grid::new("dns").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
-                            ui.label("DoH");
+                        egui::Grid::new("dns").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
+                            tip(ui.label("DoH"), "DNS sorgularının şifreli gönderileceği sunucu.");
                             let names: Vec<String> = DOH_PRESETS.iter().map(|(n, u)| format!("{n}  {u}")).chain(["Özel adres".into()]).collect();
                             egui::ComboBox::from_id_salt("doh").selected_text(names[self.doh_choice].clone()).width(230.0).show_ui(ui, |ui| {
                                 for (i, n) in names.iter().enumerate() {
                                     ui.selectable_value(&mut self.doh_choice, i, n);
                                 }
                             });
-                            help(ui, "DNS sorgularının şifreli gönderileceği sunucu.");
                             ui.end_row();
                             if self.doh_choice == DOH_PRESETS.len() {
                                 ui.label("");
@@ -585,16 +743,15 @@ impl eframe::App for App {
                                 ui.end_row();
                             }
                             ui.label("");
-                            ui.checkbox(&mut self.cfg.doh_all, "Tüm cihaz: bütün siteleri DoH ile çöz");
-                            help(ui, HELP_ALL);
+                            ui.checkbox(&mut self.cfg.doh_all, "Tüm cihaz: bütün siteleri DoH ile çöz").on_hover_text(HELP_ALL);
                             ui.end_row();
-                            ui.label("Normal DNS");
-                            ui.add(egui::TextEdit::singleline(&mut self.plain_text).desired_width(230.0).hint_text("Otomatik (ağın kendi DNS'i)"));
-                            help(ui, if self.cfg.doh_all {
+                            let plain_tip = if self.cfg.doh_all {
                                 "Yalnızca DoH sunucusunun adresini bulmak için kullanılır. Boşsa ağın DNS'i kullanılır."
                             } else {
                                 "Listede olmayan sitelerin DNS'i. Boşsa ağın DNS'i kullanılır."
-                            });
+                            };
+                            tip(ui.label("Normal DNS"), plain_tip);
+                            ui.add(egui::TextEdit::singleline(&mut self.plain_text).desired_width(230.0).hint_text("Otomatik (ağın kendi DNS'i)"));
                             ui.end_row();
                         });
                         ui.expand_to_include_y(ui.max_rect().bottom());
@@ -604,8 +761,7 @@ impl eframe::App for App {
                 let ui = &mut cols[1];
                 card(ui, "Ek siteler ve uygulamalar", |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Siteler").color(INK));
-                        help(ui, HELP_SITES);
+                        tip(ui.label(RichText::new("Siteler").color(INK)), HELP_SITES);
                     });
                     let (remove, add, _) = list_editor(ui, "sites", &self.sites, &mut self.new_site, "ornek.com", 58.0, false);
                     if let Some(i) = remove {
@@ -619,8 +775,7 @@ impl eframe::App for App {
                     // Uygulamalar hep görünür; ProxiFyre seçili değilse tıklanamaz.
                     let pf = self.cfg.dpi_tool.uses_proxifyre();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Uygulamalar").color(if pf { INK } else { INK_SUBTLE }));
-                        help(ui, HELP_APPS);
+                        tip(ui.label(RichText::new("Uygulamalar").color(if pf { INK } else { INK_SUBTLE })), HELP_APPS);
                         if !pf {
                             hint(ui, "yalnızca ProxiFyre ile");
                         }
@@ -650,7 +805,7 @@ impl eframe::App for App {
                 card(ui, "Durum", |ui| {
                     egui::ScrollArea::vertical().id_salt("log").max_height(ui.available_height()).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
                         if lines.is_empty() && !busy {
-                            hint(ui, "Otomatik bul ve kurulum adımları burada görünür.");
+                            hint(ui, "Test ve kurulum adımları burada görünür.");
                         }
                         for l in &lines {
                             ui.label(RichText::new(l).monospace());

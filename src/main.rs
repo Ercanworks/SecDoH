@@ -66,7 +66,7 @@ fn main() {
             } else {
                 vec![cfg.dpi_tool]
             };
-            let found = probe::run(&cfg, &tools, &std::sync::atomic::AtomicBool::new(false), &|m| config::out(&m, false))?;
+            let found = probe::run(&cfg, &tools, false, &std::sync::atomic::AtomicBool::new(false), &|m| config::out(&m, false))?;
             config::out(&if found.is_empty() { "Hiçbir ayar çalışmadı".into() } else { format!("Çalışanlar: {}", probe::summary(&found)) }, false);
             Ok(())
         }),

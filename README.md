@@ -11,9 +11,11 @@ Kurulum gerektirmeyen tek bir exe'dir: GoodbyeDPI, ByeDPI ve ProxiFyre içinde g
 
 1. [Releases](../../releases) sayfasından zip'i indir, bir klasöre aç.
 2. `secdoh.exe`'yi aç (yönetici izni ister).
-3. Bir yöntem seç, istersen **Otomatik bul**'a bas: seçili yöntemi bütün güç seviyelerinde dener,
-   çalışanları listeler ve en hafifini seçer. **Durdur** ile istediğin an kesebilirsin.
-4. **Kur / Güncelle**'ye bas, Discord'u yeniden başlat.
+3. Ne seçeceğini bilmiyorsan sağ üstteki **Otomatik kurulum**'a bas. Yöntemleri en hafifinden
+   başlayarak bu bağlantıda dener (yalnızca DoH, Discord DLL + ByeDPI, GoodbyeDPI), çalışan ilk
+   ayarı gösterir ve onaylarsan kurar. Discord'u yeniden başlat.
+4. Elle seçmek istersen yöntemi seç, istersen **Yöntemi test et** ile güç seviyelerini dene,
+   sonra **Kur / Güncelle**'ye bas. **Durdur** ile testi istediğin an kesebilirsin.
 
 Kurulumdan sonra exe'nin klasörünü taşıma ya da silme: servis o exe'yi kullanır.
 Kaldırmak için arayüzdeki **Kaldır** butonu ya da `Kaldir.cmd` yeterlidir; DNS ayarları eski
@@ -36,7 +38,7 @@ yalnızca sistem genelinde çalışır. DPI kartındaki **Yalnızca DoH** kutusu
 | Yalnızca DoH | Yalnızca DNS engelini aşar | Listedeki alan adları |
 
 **Güç** kaydırıcısı (1-6) hafif paket bölmeden sahte paketli güçlü yöntemlere kadar ayarları
-değiştirir. Daha güçlü ayar bazı siteleri bozabilir; **Otomatik bul** çalışan seviyeleri gösterir.
+değiştirir. Daha güçlü ayar bazı siteleri bozabilir; **Yöntemi test et** çalışan seviyeleri gösterir.
 
 ## Nasıl çalışır
 
