@@ -7,6 +7,8 @@ DNS sorguları ağının normal DNS'iyle devam eder.
 Kurulum gerektirmeyen tek bir exe'dir: GoodbyeDPI, ByeDPI ve ProxiFyre içinde gelir, ayrıca bir
 şey indirmen ya da bilmen gerekmez.
 
+![SecDoH arayüzü](docs/screenshot.png)
+
 ## Kullanım
 
 1. [Releases](../../releases) sayfasından zip'i indir, bir klasöre aç.
