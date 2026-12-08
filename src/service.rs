@@ -71,7 +71,7 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     } else {
         None
     };
-    let embedded = cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi();
+    let embedded = cfg.dpi_tool == DpiTool::GoodbyeDpi || cfg.dpi_tool.uses_byedpi() || cfg.dpi_tool.uses_proxifyre();
     // Discord güncellenince yeni app-x.y.z klasörünü açar açmaz yeni sürümü başlatır; DLL'in ondan
     // önce yerinde olması için klasörler ayrı bir iş parçacığında her saniye denetlenir.
     let drover_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
