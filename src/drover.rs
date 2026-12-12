@@ -95,7 +95,9 @@ fn app_dirs() -> Vec<PathBuf> {
             let base = user.path().join(r"AppData\Local").join(name);
             for app in std::fs::read_dir(base).into_iter().flatten().flatten() {
                 let p = app.path();
-                if app.file_name().to_string_lossy().starts_with("app-") && p.join(exe).exists() && !redirected(&p) {
+                // Eski düzen app-1.0.x, yeni düzen (2026 sonu) phoenix-2.0.x; yenisinde exe adı Discord.exe olabilir
+                let n = app.file_name().to_string_lossy().into_owned();
+                if (n.starts_with("app-") || n.starts_with("phoenix-")) && (p.join(exe).exists() || p.join("Discord.exe").exists()) && !redirected(&p) {
                     out.push(p);
                 }
             }
