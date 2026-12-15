@@ -103,7 +103,7 @@ pub fn run(cfg: &Config, tools: &[DpiTool], first: bool, cancel: &AtomicBool, lo
     }
     dpi::extract()?;
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    rt.block_on(async {
+    let result = rt.block_on(async {
         // Adresler bir kez DoH ile çözülüp sabitlenir; böylece DNS engeli sonucu etkilemez.
         let resolver = proxy::Resolver::new(cfg)?;
         let mut addrs = Vec::new();
@@ -178,7 +178,12 @@ pub fn run(cfg: &Config, tools: &[DpiTool], first: bool, cancel: &AtomicBool, lo
             log("Durduruldu.".into());
         }
         Ok(found)
-    })
+    });
+    // GoodbyeDPI denendiyse yüklediği sürücü bellekte kalmasın.
+    if tools.contains(&DpiTool::GoodbyeDpi) {
+        dpi::unload_windivert();
+    }
+    result
 }
 
 /// WireGuard tünelini geçici olarak açıp adresleri onun üzerinden dener. Profil yoksa WARP kaydı alınır.

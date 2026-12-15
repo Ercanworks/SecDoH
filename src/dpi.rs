@@ -285,6 +285,31 @@ pub fn remove_proxifyre() -> bool {
     removed
 }
 
+/// GoodbyeDPI'ın yüklediği WinDivert sürücüsünü, bizim kopyamızsa bellekten kaldırır.
+/// GoodbyeDPI kapanınca sürücü yüklü kalır (hızlı başlatmada kapat/aç da onu silmez);
+/// ExitLag gibi programlar onu çakışma sayar. Eski sürümlerin bıraktığı sürücüyü de tanımak için
+/// tam yol değil, bizim klasör düzenimiz (`bin\goodbyedpi\WinDivert64.sys`) aranır.
+/// Sürücü kaldıysa false.
+pub fn unload_windivert() -> bool {
+    let Ok(mgr) = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT) else { return true };
+    let Ok(svc) = mgr.open_service("WinDivert", ServiceAccess::QUERY_CONFIG | ServiceAccess::QUERY_STATUS | ServiceAccess::STOP) else { return true };
+    let ours = svc
+        .query_config()
+        .is_ok_and(|c| c.executable_path.to_string_lossy().to_lowercase().ends_with(r"\bin\goodbyedpi\windivert64.sys"));
+    // Başka bir programın WinDivert'i ya da hâlâ çalışan bir GoodbyeDPI (sürücüyü kullanıyor): dokunma.
+    if !ours || crate::sysdns::any_running(&["goodbyedpi.exe".to_string()]) {
+        return true;
+    }
+    let _ = svc.stop();
+    for _ in 0..20 {
+        if svc.query_status().map(|s| s.current_state == ServiceState::Stopped).unwrap_or(true) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    false
+}
+
 pub fn stop(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();

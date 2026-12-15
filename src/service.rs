@@ -119,6 +119,9 @@ pub async fn run(cfg: Config, mut stop: watch::Receiver<bool>) -> Result<(), Str
     if let Some(c) = child.as_mut() {
         dpi::stop(c);
     }
+    if cfg.dpi_tool == DpiTool::GoodbyeDpi {
+        dpi::unload_windivert();
+    }
     if cfg.dpi_tool.uses_proxifyre() {
         dpi::stop_proxifyre();
     }

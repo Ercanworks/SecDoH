@@ -33,9 +33,17 @@ fn open(mgr: &ServiceManager, access: ServiceAccess) -> Result<Option<windows_se
     }
 }
 
+/// Servisi durdurur, ardından GoodbyeDPI'ın yüklediği WinDivert sürücüsünü kaldırır.
+/// Sürücü burada da kaldırılır: eski sürümlerin servisi durunca sürücüyü bırakmıyordu.
+pub fn stop() -> Result<(), String> {
+    stop_service()?;
+    dpi::unload_windivert();
+    Ok(())
+}
+
 /// Servis çalışıyorsa durdurur ve durana kadar (en fazla 10 sn) bekler.
 /// Durunca servis DNS ayarlarını ve DPI aracını kendisi geri alır.
-pub fn stop() -> Result<(), String> {
+fn stop_service() -> Result<(), String> {
     let mgr = manager()?;
     let Some(svc) = open(&mgr, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP)? else { return Ok(()) };
     let stopped = |svc: &windows_service::service::Service| svc.query_status().is_ok_and(|s| s.current_state == ServiceState::Stopped);
@@ -173,6 +181,9 @@ pub fn uninstall() -> Result<String, String> {
     }
     if discord_locked {
         msg.push_str(" Discord açık: DLL devre dışı bırakıldı, Discord'u yeniden başlat.");
+    }
+    if !dpi::unload_windivert() {
+        msg.push_str(" WinDivert sürücüsü durdurulamadı; bilgisayarı yeniden başlat (Kapat değil, Yeniden başlat).");
     }
     if dpi::bin_dir().exists() && std::fs::remove_dir_all(dpi::bin_dir()).is_err() {
         // WinDivert sürücüsü kapanıştan sonra bir süre dosyayı tutabilir.
